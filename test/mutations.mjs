@@ -32,6 +32,8 @@ const MUTATIONS = [
   { file: 'manifest.json', find: "connect-src 'self'", replace: 'connect-src *', check: 'no network' },
   { file: 'theme.css', find: '--color-ink-soft: #5c544c;', replace: '--color-ink-soft: #8a8178;', check: 'look: every visible text' },
   { file: 'popup.js', find: "const STORE_HOSTS = ['chromewebstore.google.com', 'microsoftedge.microsoft.com'];", replace: 'const STORE_HOSTS = [];', check: 'unsupported: the extension store' },
+  { file: 'popup.js', find: "copyText(toJson(chosen), chosen.length === 1 ? chrome.i18n.getMessage('copiedCookiesOne') : chrome.i18n.getMessage('copiedCookies', [String(chosen.length)]));", replace: "copyText(toJson(chosen), chrome.i18n.getMessage('copiedCookies', [String(chosen.length)]));", check: 'copy: one cookie says' },
+  { file: 'popup.js', find: '  node.title = text;\n', replace: '', check: 'list: every cell shows its full text' },
   { file: 'popup.js', find: "return { unsupported: 'no-store' };", replace: "return { unsupported: 'no-url' };", check: 'unsupported: a tab that no cookie store lists' },
   { file: 'popup.js', find: "document.documentElement.lang = chrome.i18n.getMessage('textLanguage');", replace: "document.documentElement.lang = chrome.i18n.getMessage('@@ui_locale').replace('_', '-');", check: 'language' },
   { file: 'manifest.json', find: '"*://*/*"', replace: '"http://*/*",\n    "https://*/*"', check: 'no access: the grant request is accepted' },

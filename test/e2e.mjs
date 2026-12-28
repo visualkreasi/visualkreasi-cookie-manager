@@ -489,6 +489,16 @@ try {
     assert.equal(cell.overflow, 'ellipsis');
   });
 
+  await check('list: every cell shows its full text on hover (title), the value with HTML too', async function () {
+    const cells = await evaluate(cdp, manager.session, "Array.from(document.querySelectorAll('#rows td:not(:first-child)')).map(c => [c.className, c.textContent, c.getAttribute('title')])");
+    assert.ok(cells.length > 0);
+    for (const [name, text, title] of cells) {
+      assert.equal(title, text, name);
+    }
+    assert.ok(cells.some(function (c) { return c[0] === 'value' && c[2] === XSS_VALUE; }), 'the value with HTML is the title as text');
+    assert.equal(await evaluate(cdp, manager.session, "document.querySelectorAll('#rows img').length"), 0);
+  });
+
   if (selfpartStored) {
     await check('list: the site\'s own partitioned cookie is shown as partitioned', async function () {
       const row = (await evaluate(cdp, manager.session, rowsOf)).find(function (r) { return r.name === 'selfpart'; });
@@ -786,6 +796,15 @@ try {
     assert.equal(await evaluate(cdp, manager.session, "document.getElementById('copy-value').disabled"), true);
   });
 
+  await check('copy: one cookie says "1 cookie copied." (singular)', async function () {
+    await evaluate(cdp, manager.session, clearSelection);
+    await selectRow('appdomain');
+    await evaluate(cdp, manager.session, "document.getElementById('copy-json').click()");
+    await waitFor(cdp, manager.session, visibleText('#status'), 'status');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#status')), '1 cookie copied.');
+    await evaluate(cdp, manager.session, clearSelection);
+  });
+
   await check('copy: selected cookies as JSON and as cookies.txt', async function () {
     await selectRow('appdomain');
     await selectRow('deep');
@@ -837,7 +856,7 @@ try {
     assert.ok(status.startsWith(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportWarning")')), status);
     if (selfpartStored) {
       assert.equal(expected.excludedPartitioned, 1);
-      assert.ok(status.includes(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportPartitionedLeftOut", ["1"])')), status);
+      assert.ok(status.includes(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportPartitionedLeftOutOne")')), status);
     }
   });
 
