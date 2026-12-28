@@ -57,6 +57,7 @@
         <span class="group-label" data-i18n="exportLabel"></span>
         <button id="export-json" class="link" type="button">JSON</button>
         <button id="export-txt" class="link" type="button">cookies.txt</button>
+        <button id="import" class="link import" type="button" data-i18n="importOpen"></button>
       </div>
       <p id="status" class="status" role="status" hidden></p>
 
@@ -68,6 +69,26 @@
           <button id="delete-no" type="button" data-i18n="cancel"></button>
         </div>
       </div>
+
+      <section id="import-panel" class="panel editor" hidden>
+        <h2 data-i18n="importTitle"></h2>
+        <p class="muted" data-i18n="importHelp"></p>
+        <div class="inline">
+          <label for="import-file" data-i18n="importFile"></label>
+          <input id="import-file" type="file" accept=".json,.txt,application/json,text/plain">
+        </div>
+        <textarea id="import-text" rows="5" autocomplete="off" spellcheck="false" data-i18n-placeholder="importPastePlaceholder" data-i18n-label="importPastePlaceholder"></textarea>
+        <div class="actions">
+          <button id="import-check" type="button" data-i18n="importCheck"></button>
+          <button id="import-close" type="button" data-i18n="close"></button>
+        </div>
+        <p id="import-error" class="error" role="alert" hidden></p>
+        <p id="import-summary" class="summary" hidden></p>
+        <ul id="import-skipped" class="skipped"></ul>
+        <button id="import-run" class="primary" type="button" data-i18n="importRun" hidden></button>
+        <p id="import-result" class="summary" role="status" hidden></p>
+        <ul id="import-refused" class="skipped"></ul>
+      </section>
 
       <form id="editor" class="panel editor" novalidate hidden>
         <h2 id="editor-title"></h2>

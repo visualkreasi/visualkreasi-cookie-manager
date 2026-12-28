@@ -270,5 +270,110 @@
         "content": "$1"
       }
     }
+  },
+  "importOpen": {
+    "message": "Import…"
+  },
+  "importTitle": {
+    "message": "Import cookie"
+  },
+  "importHelp": {
+    "message": "JSON (array cookie, seperti hasil export extension ini atau extension cookie lain) atau Netscape cookies.txt. Hanya cookie situs ini yang di-import. Tidak ada yang ditulis sebelum Anda klik Import."
+  },
+  "importFile": {
+    "message": "Berkas:"
+  },
+  "importPastePlaceholder": {
+    "message": "Atau tempel teksnya di sini"
+  },
+  "importCheck": {
+    "message": "Pratinjau"
+  },
+  "importRun": {
+    "message": "Import"
+  },
+  "importSummary": {
+    "message": "$WRITE$ cookie akan ditambah atau diubah ($REPLACE$ mengganti cookie yang sudah ada), $SKIP$ dilewati.",
+    "placeholders": {
+      "write": {
+        "content": "$1"
+      },
+      "replace": {
+        "content": "$2"
+      },
+      "skip": {
+        "content": "$3"
+      }
+    }
+  },
+  "importSkippedEntry": {
+    "message": "Entri $ENTRY$: $REASON$",
+    "placeholders": {
+      "entry": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "importDone": {
+    "message": "$WRITTEN$ cookie ditulis, $REFUSED$ ditolak browser.",
+    "placeholders": {
+      "written": {
+        "content": "$1"
+      },
+      "refused": {
+        "content": "$2"
+      }
+    }
+  },
+  "importTooLarge": {
+    "message": "Teksnya lebih dari 1 MB."
+  },
+  "importTooMany": {
+    "message": "Teksnya berisi lebih dari 1000 cookie."
+  },
+  "importUnknownFormat": {
+    "message": "Ini bukan array JSON berisi cookie dan bukan berkas cookies.txt."
+  },
+  "importInvalidJson": {
+    "message": "Teksnya diawali seperti JSON tetapi bukan JSON yang valid."
+  },
+  "importNothing": {
+    "message": "Tidak ada yang bisa di-import."
+  },
+  "reasonForeignDomain": {
+    "message": "domainnya bukan situs ini"
+  },
+  "reasonExpired": {
+    "message": "sudah kedaluwarsa"
+  },
+  "reasonInvalidLine": {
+    "message": "bukan entri cookie"
+  },
+  "reasonInvalidName": {
+    "message": "nama tidak ada atau bukan teks"
+  },
+  "reasonInvalidValue": {
+    "message": "value tidak ada atau bukan teks"
+  },
+  "reasonInvalidDomain": {
+    "message": "domain tidak ada atau kosong"
+  },
+  "reasonInvalidPath": {
+    "message": "path tidak diawali /"
+  },
+  "reasonInvalidFlag": {
+    "message": "ada flag yang bukan true atau false"
+  },
+  "reasonInvalidSameSite": {
+    "message": "nilai SameSite tidak dikenal"
+  },
+  "reasonInvalidExpiration": {
+    "message": "tanggal kedaluwarsa bukan angka"
+  },
+  "reasonInvalidPartition": {
+    "message": "partition-nya bukan situs ini"
   }
 }

@@ -272,5 +272,110 @@
         "content": "$1"
       }
     }
+  },
+  "importOpen": {
+    "message": "Import…"
+  },
+  "importTitle": {
+    "message": "Import cookies"
+  },
+  "importHelp": {
+    "message": "JSON (array of cookies, as exported by this or other cookie extensions) or Netscape cookies.txt. Only cookies of this site are imported. Nothing is written before you click Import."
+  },
+  "importFile": {
+    "message": "File:"
+  },
+  "importPastePlaceholder": {
+    "message": "Or paste the text here"
+  },
+  "importCheck": {
+    "message": "Preview"
+  },
+  "importRun": {
+    "message": "Import"
+  },
+  "importSummary": {
+    "message": "$WRITE$ cookies to add or change ($REPLACE$ replace an existing cookie), $SKIP$ skipped.",
+    "placeholders": {
+      "write": {
+        "content": "$1"
+      },
+      "replace": {
+        "content": "$2"
+      },
+      "skip": {
+        "content": "$3"
+      }
+    }
+  },
+  "importSkippedEntry": {
+    "message": "Entry $ENTRY$: $REASON$",
+    "placeholders": {
+      "entry": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "importDone": {
+    "message": "$WRITTEN$ cookies written, $REFUSED$ refused by the browser.",
+    "placeholders": {
+      "written": {
+        "content": "$1"
+      },
+      "refused": {
+        "content": "$2"
+      }
+    }
+  },
+  "importTooLarge": {
+    "message": "The text is larger than 1 MB."
+  },
+  "importTooMany": {
+    "message": "The text has more than 1000 cookies."
+  },
+  "importUnknownFormat": {
+    "message": "This is neither a JSON array of cookies nor a cookies.txt file."
+  },
+  "importInvalidJson": {
+    "message": "The text starts like JSON but is not valid JSON."
+  },
+  "importNothing": {
+    "message": "There is nothing to import."
+  },
+  "reasonForeignDomain": {
+    "message": "the domain is not this site"
+  },
+  "reasonExpired": {
+    "message": "already expired"
+  },
+  "reasonInvalidLine": {
+    "message": "not a cookie entry"
+  },
+  "reasonInvalidName": {
+    "message": "the name is missing or not text"
+  },
+  "reasonInvalidValue": {
+    "message": "the value is missing or not text"
+  },
+  "reasonInvalidDomain": {
+    "message": "the domain is missing or empty"
+  },
+  "reasonInvalidPath": {
+    "message": "the path does not start with /"
+  },
+  "reasonInvalidFlag": {
+    "message": "a flag is not true or false"
+  },
+  "reasonInvalidSameSite": {
+    "message": "unknown SameSite value"
+  },
+  "reasonInvalidExpiration": {
+    "message": "the expiry is not a number"
+  },
+  "reasonInvalidPartition": {
+    "message": "the partition is not this site"
   }
 }
