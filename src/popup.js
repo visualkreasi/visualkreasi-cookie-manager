@@ -222,6 +222,8 @@ function cell(className, text) {
   const node = document.createElement('td');
   node.className = className;
   node.textContent = text;
+  // The cell is cut with an ellipsis; the full text shows on hover (an attribute, not HTML).
+  node.title = text;
   return node;
 }
 
