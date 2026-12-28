@@ -62,6 +62,8 @@ const copies = {
   // For the no-store message: a test-only script runs before popup.js and makes
   // getAllCookieStores answer [], the answer the browser gives for a tab of a separate browser
   // context that chrome.tabs.query lists (measured in Brave 159, probe/probe-incognito3.mjs).
+  // Host permission for 127.0.0.1, a host without registrable domain.
+  ip: makeCopy('ip', function (m) { m.host_permissions = ['*://127.0.0.1/*']; }),
   noStore: makeCopy('no-store', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; }),
   indonesian: makeCopy('indonesian', function (m) { m.default_locale = 'id'; m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; }),
 };
@@ -352,6 +354,20 @@ try {
     assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedStore")'));
     await closeTarget(cdp, manager);
     await closeTarget(cdp, { targetId: targetId });
+  });
+
+  // Measured in Brave, Chrome and Edge 159 (probe/probe-review.mjs): a domain equal to such a
+  // host is written as host-only, so the editor offers no domain option there.
+  await check('edit: on a host without registrable domain the editor offers only Host-only', async function () {
+    const address = 'https://127.0.0.1:' + PORT + '/';
+    const page = await openPage(cdp, address);
+    const manager = await openManager(cdp, 'ip', { address: address });
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'ready');
+    await evaluate(cdp, manager.session, "document.getElementById('add').click()");
+    await waitFor(cdp, manager.session, "!document.getElementById('editor').hidden", 'editor');
+    assert.deepEqual(await evaluate(cdp, manager.session, "Array.from(document.getElementById('f-domain').options).map(o => o.value)"), ['']);
+    await closeTarget(cdp, manager);
+    await closeTarget(cdp, page);
   });
 
   await check('unsupported: a tab that no cookie store lists gets its own message', async function () {
@@ -680,6 +696,19 @@ try {
     await evaluate(cdp, manager.session, "document.getElementById('delete-yes').click()");
     await waitFor(cdp, manager.session, "document.getElementById('delete-confirm').hidden", 'delete finished');
     assert.equal((await findCookie('http_only')).length, 0);
+  });
+
+  // Measured in Brave, Chrome and Edge 159 (probe/probe-review.mjs): an expiring set with an
+  // empty name and an empty value is refused, so such a cookie needs a non-empty value to delete.
+  await check('delete: a cookie with an empty name', async function () {
+    await evaluate(cdp, manager.session, "chrome.cookies.set({ url: " + JSON.stringify(site('app.example.test', '/nameless')) + ", name: '', value: 'nameless', path: '/nameless', storeId: '0' })");
+    assert.equal((await findCookie('', 'app.example.test', '/nameless')).length, 1, 'control: the cookie exists');
+    await selectRow('', 'app.example.test', '/nameless');
+    await evaluate(cdp, manager.session, "document.getElementById('delete').click()");
+    await waitFor(cdp, manager.session, visibleText('#delete-confirm'), 'delete confirmation');
+    await evaluate(cdp, manager.session, "document.getElementById('delete-yes').click()");
+    await waitFor(cdp, manager.session, "document.getElementById('delete-confirm').hidden", 'delete finished');
+    assert.equal((await findCookie('', 'app.example.test', '/nameless')).length, 0);
   });
 
   if (selfpartStored) {
