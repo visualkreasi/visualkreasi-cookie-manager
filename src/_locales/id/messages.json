@@ -76,5 +76,68 @@
   },
   "siteRemove": {
     "message": "Cabut"
+  },
+  "searchPlaceholder": {
+    "message": "Cari nama, value, domain, atau path"
+  },
+  "selectAll": {
+    "message": "Pilih semua cookie yang tampil"
+  },
+  "selectCookie": {
+    "message": "Pilih cookie ini"
+  },
+  "columnName": {
+    "message": "Nama"
+  },
+  "columnValue": {
+    "message": "Value"
+  },
+  "columnDomain": {
+    "message": "Domain"
+  },
+  "columnPath": {
+    "message": "Path"
+  },
+  "columnExpires": {
+    "message": "Kedaluwarsa"
+  },
+  "columnFlags": {
+    "message": "Flag"
+  },
+  "countAll": {
+    "message": "$COUNT$ cookie",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "countShown": {
+    "message": "$SHOWN$ dari $TOTAL$ cookie",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "countSelected": {
+    "message": "$SELECTED$ dipilih",
+    "placeholders": {
+      "selected": {
+        "content": "$1"
+      }
+    }
+  },
+  "emptyList": {
+    "message": "Situs ini tidak punya cookie."
+  },
+  "emptySearch": {
+    "message": "Tidak ada cookie yang cocok dengan pencarian."
+  },
+  "session": {
+    "message": "Sesi"
   }
 }

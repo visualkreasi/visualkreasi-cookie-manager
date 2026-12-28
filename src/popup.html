@@ -43,6 +43,10 @@
     </section>
 
     <section id="view-ready" hidden>
+      <div class="toolbar">
+        <input id="search" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder">
+        <span id="count" class="muted"></span>
+      </div>
       <div id="remove-confirm" class="panel confirm" hidden>
         <p data-i18n="removeConfirmText"></p>
         <ul id="removing-domains" class="domains"></ul>
@@ -53,6 +57,26 @@
           <button id="remove-yes" class="danger" type="button" data-i18n="removeYes"></button>
           <button id="remove-no" type="button" data-i18n="cancel"></button>
         </div>
+      </div>
+      <div class="table-wrap">
+        <table class="cookies">
+          <colgroup>
+            <col class="c-select"><col class="c-name"><col class="c-value"><col class="c-domain"><col class="c-path"><col class="c-expires"><col class="c-flags">
+          </colgroup>
+          <thead>
+            <tr>
+              <th><input id="select-all" type="checkbox" data-i18n-label="selectAll"></th>
+              <th data-i18n="columnName"></th>
+              <th data-i18n="columnValue"></th>
+              <th data-i18n="columnDomain"></th>
+              <th data-i18n="columnPath"></th>
+              <th data-i18n="columnExpires"></th>
+              <th data-i18n="columnFlags"></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="muted panel" hidden></p>
       </div>
       <footer class="bottom">
         <button id="remove-access" class="link danger" type="button" data-i18n="removeAccess"></button>

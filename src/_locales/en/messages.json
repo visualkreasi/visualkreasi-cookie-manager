@@ -78,5 +78,68 @@
   },
   "siteRemove": {
     "message": "Remove"
+  },
+  "searchPlaceholder": {
+    "message": "Search name, value, domain or path"
+  },
+  "selectAll": {
+    "message": "Select all shown cookies"
+  },
+  "selectCookie": {
+    "message": "Select this cookie"
+  },
+  "columnName": {
+    "message": "Name"
+  },
+  "columnValue": {
+    "message": "Value"
+  },
+  "columnDomain": {
+    "message": "Domain"
+  },
+  "columnPath": {
+    "message": "Path"
+  },
+  "columnExpires": {
+    "message": "Expires"
+  },
+  "columnFlags": {
+    "message": "Flags"
+  },
+  "countAll": {
+    "message": "$COUNT$ cookies",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "countShown": {
+    "message": "$SHOWN$ of $TOTAL$ cookies",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "countSelected": {
+    "message": "$SELECTED$ selected",
+    "placeholders": {
+      "selected": {
+        "content": "$1"
+      }
+    }
+  },
+  "emptyList": {
+    "message": "This site has no cookies."
+  },
+  "emptySearch": {
+    "message": "No cookie matches the search."
+  },
+  "session": {
+    "message": "Session"
   }
 }
