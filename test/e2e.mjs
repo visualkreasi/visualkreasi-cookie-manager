@@ -54,23 +54,49 @@ if (made.status !== 0) {
   throw new Error('openssl failed: ' + made.stderr);
 }
 let requests = [];
+// Cookies the server sets on the first page load of each host. app.example.test is the site
+// under test; the others must never appear in its list.
 const COOKIES = {
   'example.test': ['parentonly=1; Secure; Path=/'],
-  'app.example.test': [],
+  'app.example.test': [
+    'hostonly=1; Path=/',
+    'parent=1; Domain=example.test; Path=/',
+    'deep=1; Path=/admin',
+    'appdomain=1; Domain=app.example.test; Path=/',
+    'http_only=secret; HttpOnly; Path=/',
+    'dup=root; Path=/',
+    'dup=admin; Path=/admin',
+    'dup=parent; Domain=example.test; Path=/',
+    'selfpart=1; Secure; SameSite=None; Partitioned; Path=/',
+  ],
   'sub.app.example.test': ['subonly=1; Secure; Path=/'],
   'other.example.test': ['otheronly=1; Secure; Path=/'],
   'third.test': [],
 };
+// A cookie value with HTML, quotes and an emoji, 4,000 characters long in total with padding.
+// The page sets it with document.cookie (a header cannot carry the emoji).
+const XSS_VALUE = '<img src=x onerror=alert(1)>"\'\u{1F600}' + 'a'.repeat(4000 - 32);
 const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), cert: readFileSync(join(work, 'cert.pem')) }, function (request, response) {
   const host = request.headers.host.split(':')[0];
   requests.push(host + request.url);
   const path = request.url.split('?')[0];
   const headers = { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' };
+  if (path === '/frame') {
+    headers['set-cookie'] = ['thirdpart=1; Secure; SameSite=None; Partitioned; Path=/'];
+    response.writeHead(200, headers);
+    response.end('<!doctype html><title>frame</title>frame');
+    return;
+  }
   if (path === '/' || path === '/admin') {
     headers['set-cookie'] = COOKIES[host] || [];
   }
   response.writeHead(200, headers);
-  response.end('<!doctype html><title>' + host + '</title><body>' + host + '</body>');
+  let body = '<!doctype html><title>' + host + '</title><body>' + host;
+  if (host === 'app.example.test') {
+    body += '<iframe src="https://third.test:' + PORT + '/frame"></iframe>'
+      + '<script>document.cookie = "xss=" + ' + JSON.stringify(XSS_VALUE) + ' + "; path=/";</script>';
+  }
+  response.end(body + '</body>');
 });
 await new Promise(function (done) { secure.listen(0, '127.0.0.1', done); });
 const PORT = secure.address().port;
@@ -310,6 +336,108 @@ try {
     assert.equal(requests.some(function (r) { return r.includes('net-probe-manager'); }), false, 'server got no request from the manager');
     assert.equal(requests.some(function (r) { return r.includes('net-probe-page'); }), true, 'server got the control request');
     await closeTarget(cdp, manager);
+  });
+
+  // ---- List ----
+  const rowsOf = "Array.from(document.querySelectorAll('#rows tr')).filter(r => r.getClientRects().length > 0).map(r => ({ name: r.querySelector('.name').textContent, domain: r.querySelector('.domain').textContent, path: r.querySelector('.path').textContent, flags: r.querySelector('.flags').textContent, selected: r.querySelector('input[type=checkbox]').checked }))";
+  const browserCookies = async function () {
+    return (await cdp.send('Storage.getCookies')).result.cookies;
+  };
+  for (const host of ['example.test', 'sub.app.example.test', 'other.example.test']) {
+    const page = await openPage(cdp, site(host));
+    await closeTarget(cdp, page);
+  }
+  const stored = await browserCookies();
+  for (const name of ['parentonly', 'subonly', 'otheronly']) {
+    if (!stored.some(function (c) { return c.name === name; })) {
+      throw new Error('test cookie ' + name + ' was not stored');
+    }
+  }
+  console.log('note: third-party partitioned cookie ' + (stored.some(function (c) { return c.name === 'thirdpart'; }) ? 'stored' : 'not stored') + ' by this browser; own partitioned cookie ' + (stored.some(function (c) { return c.name === 'selfpart'; }) ? 'stored' : 'not stored'));
+  const selfpartStored = stored.some(function (c) { return c.name === 'selfpart'; });
+  const manager = await openManager(cdp, 'test', app);
+  await cdp.send('Target.activateTarget', { targetId: manager.targetId });
+  await waitFor(cdp, manager.session, "document.querySelectorAll('#rows tr').length > 0", 'cookie rows');
+
+  await check('list: exactly the cookies the browser sends to the host, for any path', async function () {
+    const rows = await evaluate(cdp, manager.session, rowsOf);
+    const names = rows.map(function (r) { return r.name + '@' + r.domain + r.path; }).sort();
+    const expected = ['appdomain@.app.example.test/', 'deep@app.example.test/admin', 'dup@.example.test/', 'dup@app.example.test/', 'dup@app.example.test/admin',
+      'hostonly@app.example.test/', 'http_only@app.example.test/', 'parent@.example.test/', 'xss@app.example.test/'];
+    if (selfpartStored) {
+      expected.push('selfpart@app.example.test/');
+    }
+    assert.deepEqual(names, expected.sort());
+  });
+
+  await check('list: cookies of other hosts and third-party partitions are not shown', async function () {
+    const names = (await evaluate(cdp, manager.session, rowsOf)).map(function (r) { return r.name; });
+    for (const name of ['parentonly', 'otheronly', 'subonly', 'thirdpart']) {
+      assert.equal(names.includes(name), false, name);
+    }
+  });
+
+  await check('list: HttpOnly cookie is shown with its flag', async function () {
+    const row = (await evaluate(cdp, manager.session, rowsOf)).find(function (r) { return r.name === 'http_only'; });
+    assert.ok(row.flags.includes('HttpOnly'), row.flags);
+  });
+
+  await check('list: a value with HTML is shown as text only, cut with an ellipsis', async function () {
+    const xss = stored.find(function (c) { return c.name === 'xss'; });
+    assert.ok(xss, 'xss cookie stored');
+    const cell = await evaluate(cdp, manager.session, "(() => { const r = Array.from(document.querySelectorAll('#rows tr')).find(r => r.querySelector('.name').textContent === 'xss'); const c = r.querySelector('.value'); return { nodes: c.childNodes.length, type: c.firstChild.nodeType, text: c.textContent, cut: c.scrollWidth > c.clientWidth, overflow: getComputedStyle(c).textOverflow, images: document.querySelectorAll('#rows img').length }; })()");
+    assert.equal(cell.nodes, 1);
+    assert.equal(cell.type, 3);
+    assert.equal(cell.text, xss.value);
+    assert.equal(cell.text, XSS_VALUE);
+    assert.equal(cell.images, 0);
+    assert.equal(cell.cut, true);
+    assert.equal(cell.overflow, 'ellipsis');
+  });
+
+  if (selfpartStored) {
+    await check('list: the site\'s own partitioned cookie is shown as partitioned', async function () {
+      const row = (await evaluate(cdp, manager.session, rowsOf)).find(function (r) { return r.name === 'selfpart'; });
+      assert.ok(row.flags.includes('Partitioned'), row.flags);
+    });
+  } else {
+    notApplicable('list: the site\'s own partitioned cookie is shown as partitioned', 'the browser did not store the partitioned test cookie');
+  }
+
+  await check('search: name, value, domain and path, any letter case', async function () {
+    await evaluate(cdp, manager.session, "(() => { const s = document.getElementById('search'); s.value = 'dup'; s.dispatchEvent(new Event('input')); })()");
+    assert.equal((await evaluate(cdp, manager.session, rowsOf)).length, 3);
+    await evaluate(cdp, manager.session, "(() => { const s = document.getElementById('search'); s.value = 'ADMIN'; s.dispatchEvent(new Event('input')); })()");
+    const names = (await evaluate(cdp, manager.session, rowsOf)).map(function (r) { return r.name + r.path; }).sort();
+    assert.deepEqual(names, ['deep/admin', 'dup/admin']);
+  });
+
+  await check('select all: only the rows the search shows, kept after the search is cleared', async function () {
+    await evaluate(cdp, manager.session, "(() => { const s = document.getElementById('search'); s.value = 'dup'; s.dispatchEvent(new Event('input')); document.getElementById('select-all').click(); s.value = ''; s.dispatchEvent(new Event('input')); })()");
+    const rows = await evaluate(cdp, manager.session, rowsOf);
+    const selected = rows.filter(function (r) { return r.selected; }).map(function (r) { return r.name; });
+    assert.deepEqual(selected, ['dup', 'dup', 'dup']);
+    assert.equal(rows.length > 3, true);
+    await evaluate(cdp, manager.session, "document.getElementById('select-all').click(); document.getElementById('select-all').click()");
+    assert.equal((await evaluate(cdp, manager.session, rowsOf)).filter(function (r) { return r.selected; }).length, 0);
+  });
+
+  await check('live: a cookie the page sets appears without reopening', async function () {
+    await evaluate(cdp, app.session, "document.cookie = 'live=1; path=/'");
+    await waitFor(cdp, manager.session, "Array.from(document.querySelectorAll('#rows .name')).some(n => n.textContent === 'live')", 'live row', 20);
+  });
+
+  await check('live: a cookie of another host does not refresh the list', async function () {
+    const other = await openPage(cdp, site('other.example.test', '/x'));
+    await cdp.send('Target.activateTarget', { targetId: manager.targetId });
+    await sleep(300);
+    const before = await evaluate(cdp, manager.session, 'document.body.dataset.renders');
+    await evaluate(cdp, other.session, "document.cookie = 'otherlive=1; path=/'");
+    await sleep(1000);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.renders'), before);
+    await evaluate(cdp, app.session, "document.cookie = 'live2=1; path=/'");
+    await waitFor(cdp, manager.session, 'document.body.dataset.renders !== ' + JSON.stringify(before), 'control: a cookie of the host refreshes', 20);
+    await closeTarget(cdp, other);
   });
 } catch (error) {
   console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
