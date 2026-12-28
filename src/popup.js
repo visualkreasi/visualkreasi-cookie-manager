@@ -1,9 +1,9 @@
 // Cookie Manager popup: the cookies of the site in the current tab. The same page also runs in a
 // tab of its own as popup.html?tab=<id> (used by the browser test).
 import { PSL_RULES } from './psl.js';
-import { makeRules, cookieKey } from './domain.js';
+import { makeRules, cookieKey, cookieDomains } from './domain.js';
 import { accessPatterns, hasAccess, requestAccess, patternHost, grantedOrigins, sitesLosingAccess, removeAccess } from './access.js';
-import { listCookies, watchCookies } from './cookie-store.js';
+import { listCookies, watchCookies, saveCookie, removeCookies, sameHost, detailsKey } from './cookie-store.js';
 
 const RULES = makeRules(PSL_RULES);
 // Browsers refuse extensions on their own extension stores (measured in Brave, Chrome and Edge
@@ -18,6 +18,7 @@ const state = {
   selected: new Set(),
   query: '',
   stopWatching: null,
+  editing: null,
 };
 
 function element(id) {
@@ -75,7 +76,7 @@ export async function resolveTab() {
 }
 
 function showView(name) {
-  for (const view of ['unsupported', 'no-access', 'host-changed', 'ready']) {
+  for (const view of ['unsupported', 'no-access', 'ready']) {
     element('view-' + view).hidden = view !== name;
   }
   document.body.dataset.state = name;
@@ -205,6 +206,9 @@ function renderList() {
     const key = cookieKey(cookie);
     const row = document.createElement('tr');
     row.dataset.key = key;
+    row.addEventListener('click', function () {
+      openEditor(cookie);
+    });
     const selectCell = document.createElement('td');
     const box = document.createElement('input');
     box.type = 'checkbox';
@@ -236,6 +240,7 @@ function renderList() {
     count += ' · ' + chrome.i18n.getMessage('countSelected', [String(state.selected.size)]);
   }
   element('count').textContent = count;
+  element('delete').disabled = state.selected.size === 0;
   const empty = element('empty');
   empty.hidden = shown.length > 0;
   empty.textContent = chrome.i18n.getMessage(state.cookies.length === 0 ? 'emptyList' : 'emptySearch');
@@ -269,7 +274,203 @@ async function showReady() {
   state.stopWatching = watchCookies(state.tab, RULES, loadCookies);
 }
 
+// The cookies the person selected, in list order.
+function selectedCookies() {
+  return state.cookies.filter(function (cookie) { return state.selected.has(cookieKey(cookie)); });
+}
+
+function twoDigits(number) {
+  return number < 10 ? '0' + number : String(number);
+}
+
+// Value for <input type="datetime-local" step="1"> in local time.
+function localDateTime(seconds) {
+  const date = new Date(seconds * 1000);
+  return date.getFullYear() + '-' + twoDigits(date.getMonth() + 1) + '-' + twoDigits(date.getDate())
+    + 'T' + twoDigits(date.getHours()) + ':' + twoDigits(date.getMinutes()) + ':' + twoDigits(date.getSeconds());
+}
+
+function closePanels() {
+  element('editor').hidden = true;
+  element('delete-confirm').hidden = true;
+  element('remove-confirm').hidden = true;
+  state.editing = null;
+}
+
+// The tab left the site: nothing is written, the notice is shown and the manager starts again
+// for the tab's current address.
+async function hostChanged() {
+  closePanels();
+  element('notice').textContent = chrome.i18n.getMessage('hostChanged');
+  element('notice').hidden = false;
+  await start();
+}
+
+// Details from the form, or { error } when the expiry is not valid.
+function formDetails() {
+  const old = state.editing.old;
+  const domain = element('f-domain').value;
+  const details = {
+    name: element('f-name').value,
+    value: element('f-value').value,
+    hostOnly: domain === '',
+    path: element('f-path').value,
+    secure: element('f-secure').checked,
+    httpOnly: element('f-httponly').checked,
+    sameSite: element('f-samesite').value,
+  };
+  if (domain !== '') {
+    details.domain = domain;
+  }
+  if (!element('f-session').checked) {
+    const text = element('f-expires').value;
+    if (old !== null && old.session !== true && text === state.editing.initialExpires) {
+      details.expirationDate = old.expirationDate;
+    } else {
+      const time = new Date(text).getTime();
+      if (text === '' || !Number.isFinite(time)) {
+        return { error: chrome.i18n.getMessage('errorDate') };
+      }
+      details.expirationDate = time / 1000;
+    }
+    if (details.expirationDate <= Date.now() / 1000) {
+      return { error: chrome.i18n.getMessage('errorPast') };
+    }
+  }
+  if (old !== null && old.partitionKey !== undefined && old.partitionKey !== null) {
+    details.partitionKey = old.partitionKey;
+  }
+  return { details: details };
+}
+
+function updateKeyNote() {
+  const old = state.editing === null ? null : state.editing.old;
+  if (old === null) {
+    element('f-key-note').hidden = true;
+    return;
+  }
+  const result = formDetails();
+  const details = result.details !== undefined ? result.details : {
+    name: element('f-name').value,
+    hostOnly: element('f-domain').value === '',
+    domain: element('f-domain').value,
+    path: element('f-path').value,
+    partitionKey: old.partitionKey,
+  };
+  element('f-key-note').hidden = detailsKey(state.tab, details) === cookieKey(old);
+}
+
+function openEditor(cookie) {
+  closePanels();
+  state.editing = { old: cookie, initialExpires: '' };
+  const host = state.tab.host;
+  element('editor-title').textContent = chrome.i18n.getMessage(cookie === null ? 'editorAdd' : 'editorEdit');
+  const domainSelect = element('f-domain');
+  domainSelect.replaceChildren();
+  const hostOnly = document.createElement('option');
+  hostOnly.value = '';
+  hostOnly.textContent = chrome.i18n.getMessage('hostOnlyOption', [host]);
+  domainSelect.append(hostOnly);
+  for (const domain of cookieDomains(host, RULES)) {
+    const option = document.createElement('option');
+    option.value = domain;
+    option.textContent = chrome.i18n.getMessage('domainOption', [domain]);
+    domainSelect.append(option);
+  }
+  if (cookie === null) {
+    element('f-name').value = '';
+    element('f-value').value = '';
+    domainSelect.value = '';
+    element('f-path').value = '/';
+    element('f-session').checked = true;
+    element('f-expires').value = '';
+    element('f-secure').checked = state.tab.url.startsWith('https:');
+    element('f-httponly').checked = false;
+    element('f-samesite').value = 'unspecified';
+    element('f-partition-note').hidden = true;
+  } else {
+    element('f-name').value = cookie.name;
+    element('f-value').value = cookie.value;
+    domainSelect.value = cookie.hostOnly === true ? '' : (cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain);
+    element('f-path').value = cookie.path;
+    element('f-session').checked = cookie.session === true;
+    element('f-expires').value = cookie.session === true ? '' : localDateTime(cookie.expirationDate);
+    state.editing.initialExpires = element('f-expires').value;
+    element('f-secure').checked = cookie.secure === true;
+    element('f-httponly').checked = cookie.httpOnly === true;
+    element('f-samesite').value = cookie.sameSite;
+    const partitioned = cookie.partitionKey !== undefined && cookie.partitionKey !== null;
+    element('f-partition-note').hidden = !partitioned;
+    element('f-partition-note').textContent = partitioned ? chrome.i18n.getMessage('partitionNote', [cookie.partitionKey.topLevelSite]) : '';
+  }
+  element('f-expires').disabled = element('f-session').checked;
+  element('f-error').hidden = true;
+  element('f-save').disabled = false;
+  element('f-key-note').hidden = true;
+  element('editor').hidden = false;
+  element('f-name').focus();
+}
+
+async function submitEditor(event) {
+  event.preventDefault();
+  if (state.editing === null) {
+    return;
+  }
+  const result = formDetails();
+  if (result.error !== undefined) {
+    element('f-error').textContent = result.error;
+    element('f-error').hidden = false;
+    return;
+  }
+  element('f-save').disabled = true;
+  const tab = state.tab;
+  if (!(await sameHost(tab))) {
+    await hostChanged();
+    return;
+  }
+  const saved = await saveCookie(tab, state.editing.old, result.details);
+  element('f-save').disabled = false;
+  if (!saved.ok) {
+    element('f-error').textContent = saved.error;
+    element('f-error').hidden = false;
+    return;
+  }
+  closePanels();
+  await loadCookies();
+}
+
+function showDeleteConfirm() {
+  const count = state.selected.size;
+  if (count === 0) {
+    return;
+  }
+  closePanels();
+  element('delete-text').textContent = chrome.i18n.getMessage('deleteConfirm', [String(count)]);
+  element('delete-error').hidden = true;
+  element('delete-yes').disabled = false;
+  element('delete-confirm').hidden = false;
+}
+
+async function confirmDelete() {
+  element('delete-yes').disabled = true;
+  const tab = state.tab;
+  if (!(await sameHost(tab))) {
+    await hostChanged();
+    return;
+  }
+  const result = await removeCookies(tab, selectedCookies());
+  await loadCookies();
+  if (result.failed.length > 0) {
+    element('delete-error').textContent = chrome.i18n.getMessage('deleteFailed', [String(result.failed.length), result.failed[0].error]);
+    element('delete-error').hidden = false;
+    element('delete-yes').disabled = false;
+    return;
+  }
+  element('delete-confirm').hidden = true;
+}
+
 async function start() {
+  closePanels();
   if (state.stopWatching !== null) {
     state.stopWatching();
     state.stopWatching = null;
@@ -326,6 +527,15 @@ element('grant').addEventListener('click', function () {
   });
 });
 element('remove-access').addEventListener('click', showRemoveConfirm);
+element('add').addEventListener('click', function () { openEditor(null); });
+element('editor').addEventListener('submit', submitEditor);
+element('editor').addEventListener('input', updateKeyNote);
+element('editor').addEventListener('change', updateKeyNote);
+element('f-session').addEventListener('change', function () { element('f-expires').disabled = element('f-session').checked; });
+element('f-cancel').addEventListener('click', closePanels);
+element('delete').addEventListener('click', showDeleteConfirm);
+element('delete-no').addEventListener('click', function () { element('delete-confirm').hidden = true; });
+element('delete-yes').addEventListener('click', confirmDelete);
 element('remove-no').addEventListener('click', function () { element('remove-confirm').hidden = true; });
 element('remove-yes').addEventListener('click', confirmRemove);
 element('sites-toggle').addEventListener('click', showSites);
