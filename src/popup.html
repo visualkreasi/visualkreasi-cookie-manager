@@ -48,6 +48,18 @@
         <button id="delete" class="danger" type="button" data-i18n="delete" disabled></button>
       </div>
 
+      <div class="actions-row">
+        <span class="group-label" data-i18n="copyLabel"></span>
+        <button id="copy-value" class="link" type="button" data-i18n="formatValue" disabled></button>
+        <button id="copy-json" class="link" type="button">JSON</button>
+        <button id="copy-txt" class="link" type="button">cookies.txt</button>
+        <button id="copy-header" class="link" type="button" data-i18n="formatHeader"></button>
+        <span class="group-label" data-i18n="exportLabel"></span>
+        <button id="export-json" class="link" type="button">JSON</button>
+        <button id="export-txt" class="link" type="button">cookies.txt</button>
+      </div>
+      <p id="status" class="status" role="status" hidden></p>
+
       <div id="delete-confirm" class="panel confirm" hidden>
         <p id="delete-text"></p>
         <p id="delete-error" class="error" role="alert" hidden></p>

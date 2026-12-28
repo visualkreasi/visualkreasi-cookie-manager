@@ -222,5 +222,55 @@
   },
   "hostChanged": {
     "message": "The tab went to another site. Nothing was changed."
+  },
+  "copyLabel": {
+    "message": "Copy:"
+  },
+  "exportLabel": {
+    "message": "Export:"
+  },
+  "formatValue": {
+    "message": "Value"
+  },
+  "formatHeader": {
+    "message": "Cookie header"
+  },
+  "copiedValue": {
+    "message": "Value copied."
+  },
+  "copiedCookies": {
+    "message": "$COUNT$ cookies copied.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "copiedHeader": {
+    "message": "Cookie header of $URL$ copied.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyFailed": {
+    "message": "Could not copy: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      }
+    }
+  },
+  "exportWarning": {
+    "message": "The file contains the login sessions of this site. Keep it private."
+  },
+  "exportPartitionedLeftOut": {
+    "message": "$COUNT$ partitioned cookies are not in cookies.txt (the format cannot store a partition); use JSON for them.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

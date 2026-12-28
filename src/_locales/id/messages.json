@@ -220,5 +220,55 @@
   },
   "hostChanged": {
     "message": "Tab pindah ke situs lain. Tidak ada yang diubah."
+  },
+  "copyLabel": {
+    "message": "Copy:"
+  },
+  "exportLabel": {
+    "message": "Export:"
+  },
+  "formatValue": {
+    "message": "Value"
+  },
+  "formatHeader": {
+    "message": "Header Cookie"
+  },
+  "copiedValue": {
+    "message": "Value sudah di-copy."
+  },
+  "copiedCookies": {
+    "message": "$COUNT$ cookie sudah di-copy.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "copiedHeader": {
+    "message": "Header Cookie untuk $URL$ sudah di-copy.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyFailed": {
+    "message": "Tidak bisa copy: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      }
+    }
+  },
+  "exportWarning": {
+    "message": "Berkas ini berisi sesi login situs ini. Simpan secara privat."
+  },
+  "exportPartitionedLeftOut": {
+    "message": "$COUNT$ cookie partitioned tidak ada di cookies.txt (format itu tidak bisa menyimpan partition); pakai JSON untuk cookie itu.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }
