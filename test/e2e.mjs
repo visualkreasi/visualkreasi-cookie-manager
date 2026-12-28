@@ -18,7 +18,8 @@
 // popup shows.
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer as createSecureServer } from 'node:https';
-import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -30,6 +31,10 @@ if (!BROWSER) {
 }
 const SOURCE = process.argv[3] === undefined ? resolve('src') : resolve(process.argv[3]);
 const work = mkdtempSync(join(tmpdir(), 'vk-cookie-manager-e2e-'));
+const downloads = join(work, 'downloads');
+// Expected copy and export texts are made with the formatting module of the source under test
+// (unit-tested on its own in test/cookie-format.test.js) from cookies read with the raw API.
+const format = await import(pathToFileURL(join(SOURCE, 'cookie-format.js')).href);
 
 function makeCopy(name, change) {
   const dir = join(work, name);
@@ -76,6 +81,8 @@ const COOKIES = {
 // A cookie value with HTML, quotes and an emoji, 4,000 characters long in total with padding.
 // The page sets it with document.cookie (a header cannot carry the emoji).
 const XSS_VALUE = '<img src=x onerror=alert(1)>"\'\u{1F600}' + 'a'.repeat(4000 - 32);
+const cookiesSent = new Set();
+let xssSent = false;
 const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), cert: readFileSync(join(work, 'cert.pem')) }, function (request, response) {
   const host = request.headers.host.split(':')[0];
   requests.push(host + request.url);
@@ -87,14 +94,18 @@ const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), ce
     response.end('<!doctype html><title>frame</title>frame');
     return;
   }
-  if (path === '/' || path === '/admin') {
+  // Only the first page of each host sets its cookies, so a later visit (the test navigates
+  // back) does not bring back cookies a check deleted or moved.
+  if ((path === '/' || path === '/admin') && !cookiesSent.has(host)) {
+    cookiesSent.add(host);
     headers['set-cookie'] = COOKIES[host] || [];
   }
   response.writeHead(200, headers);
   let body = '<!doctype html><title>' + host + '</title><body>' + host;
   if (host === 'app.example.test') {
     body += '<iframe src="https://third.test:' + PORT + '/frame"></iframe>'
-      + '<script>document.cookie = "xss=" + ' + JSON.stringify(XSS_VALUE) + ' + "; path=/";</script>';
+      + (xssSent ? '' : '<script>document.cookie = "xss=" + ' + JSON.stringify(XSS_VALUE) + ' + "; path=/";</script>');
+    xssSent = true;
   }
   response.end(body + '</body>');
 });
@@ -563,7 +574,8 @@ try {
     assert.equal((await findCookie('dup', '.example.test', '/'))[0].value, 'parent');
   });
 
-  const selectRow = function (name, domain, path) {
+  const selectRow = async function (name, domain, path) {
+    await waitFor(cdp, manager.session, '!!' + rowExpression(name, domain, path), 'row ' + name);
     return evaluate(cdp, manager.session, rowExpression(name, domain, path) + ".querySelector('input[type=checkbox]').click()");
   };
 
@@ -629,6 +641,108 @@ try {
     assert.notEqual(await evaluate(cdp, manager.session, "document.getElementById('host').textContent"), 'app.example.test');
     await cdp.send('Page.navigate', { url: app.address }, app.session);
     await waitFor(cdp, app.session, 'location.href === ' + JSON.stringify(app.address) + " && document.readyState === 'complete'", 'navigation back');
+    await cdp.send('Page.reload', {}, manager.session);
+    await waitFor(cdp, manager.session, "document.body.dataset.state === 'ready' && document.getElementById('host').textContent === 'app.example.test' && document.querySelectorAll('#rows tr').length > 0", 'manager again for app.example.test');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#notice')), null, 'notice gone after reopening');
+  });
+
+  // ---- Copy and export ----
+  await cdp.send('Browser.grantPermissions', { origin: 'chrome-extension://' + cdp.ids.test, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: false });
+  await cdp.send('Target.activateTarget', { targetId: manager.targetId });
+  await evaluate(cdp, manager.session, clear);
+  // Raw cookies of the table rows, in table order, read with chrome.cookies.getAll.
+  const tableCookies = async function (onlySelected) {
+    return evaluate(cdp, manager.session, "(async () => { const all = (await chrome.cookies.getAll({ domain: 'example.test' })).concat(await chrome.cookies.getAll({ domain: 'example.test', partitionKey: {} })); const key = c => c.name + '|' + c.domain + '|' + c.path + '|' + (c.partitionKey ? c.partitionKey.topLevelSite : '') + '|' + c.storeId; const byKey = new Map(all.map(c => [key(c), c])); return Array.from(document.querySelectorAll('#rows tr')).filter(r => " + (onlySelected ? "r.querySelector('input[type=checkbox]').checked" : 'true') + ").map(r => byKey.get(r.dataset.key)); })()");
+  };
+  const clipboard = function () {
+    return evaluate(cdp, manager.session, 'navigator.clipboard.readText()');
+  };
+  const clearSelection = "(() => { const a = document.getElementById('select-all'); if (a.checked || a.indeterminate) { a.checked = true; a.click(); if (a.checked) a.click(); } })()";
+  const waitDownload = async function (pattern) {
+    for (let i = 0; i < 100; i++) {
+      const names = existsSync(downloads) ? readdirSync(downloads).filter(function (n) { return pattern.test(n); }) : [];
+      if (names.length === 1) {
+        const path = join(downloads, names[0]);
+        const size = statSync(path).size;
+        await sleep(150);
+        if (size > 0 && statSync(path).size === size) {
+          return { name: names[0], text: readFileSync(path, 'utf8') };
+        }
+      }
+      await sleep(100);
+    }
+    throw new Error('no download matching ' + pattern + ' (folder: ' + (existsSync(downloads) ? readdirSync(downloads).join(', ') : 'none') + ')');
+  };
+
+  await check('copy: value of the one selected cookie', async function () {
+    await evaluate(cdp, manager.session, clearSelection);
+    await selectRow('xss');
+    await evaluate(cdp, manager.session, "document.getElementById('copy-value').click()");
+    await waitFor(cdp, manager.session, visibleText('#status'), 'status');
+    assert.equal(await clipboard(), XSS_VALUE);
+  });
+
+  await check('copy: value needs exactly one selected cookie', async function () {
+    await selectRow('appdomain');
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('copy-value').disabled"), true);
+    await evaluate(cdp, manager.session, clearSelection);
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('copy-value').disabled"), true);
+  });
+
+  await check('copy: selected cookies as JSON and as cookies.txt', async function () {
+    await selectRow('appdomain');
+    await selectRow('deep');
+    const chosen = await tableCookies(true);
+    assert.equal(chosen.length, 2);
+    await evaluate(cdp, manager.session, "document.getElementById('copy-json').click()");
+    await sleep(200);
+    assert.equal(await clipboard(), format.toJson(chosen));
+    await evaluate(cdp, manager.session, "document.getElementById('copy-txt').click()");
+    await sleep(200);
+    assert.equal(await clipboard(), format.toNetscape(chosen).text);
+    await evaluate(cdp, manager.session, clearSelection);
+  });
+
+  await check('copy: Cookie header of the tab address (path and scheme), longer paths first', async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('copy-header').click()");
+    await sleep(300);
+    const header = await clipboard();
+    const parts = header.split('; ');
+    for (const part of ['appdomain=1', 'dup=parent', 'live=1']) {
+      assert.ok(parts.includes(part), part + ' in ' + header.slice(0, 200));
+    }
+    for (const name of ['deep=', 'parent=1', 'dup=admin2']) {
+      assert.ok(!parts.some(function (p) { return p.startsWith(name); }), name + ' must not be in the header');
+    }
+    assert.ok(parts.some(function (p) { return p.startsWith('xss='); }));
+  });
+
+  await check('export: all shown cookies as JSON, file name with host and time, warning shown', async function () {
+    rmSync(downloads, { recursive: true, force: true });
+    await evaluate(cdp, manager.session, clearSelection);
+    const all = await tableCookies(false);
+    await evaluate(cdp, manager.session, "document.getElementById('export-json').click()");
+    const file = await waitDownload(/\.json$/);
+    assert.match(file.name, /^cookies-app\.example\.test-\d{8}-\d{6}\.json$/);
+    assert.equal(file.text, format.toJson(all));
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#status')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportWarning")'));
+  });
+
+  await check('export: cookies.txt leaves partitioned cookies out and says how many', async function () {
+    rmSync(downloads, { recursive: true, force: true });
+    await evaluate(cdp, manager.session, "document.getElementById('status').hidden = true");
+    const all = await tableCookies(false);
+    await evaluate(cdp, manager.session, "document.getElementById('export-txt').click()");
+    const file = await waitDownload(/\.txt$/);
+    const expected = format.toNetscape(all);
+    assert.equal(file.text, expected.text);
+    const status = await evaluate(cdp, manager.session, visibleText('#status'));
+    assert.ok(status.startsWith(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportWarning")')), status);
+    if (selfpartStored) {
+      assert.equal(expected.excludedPartitioned, 1);
+      assert.ok(status.includes(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportPartitionedLeftOut", ["1"])')), status);
+    }
   });
 } catch (error) {
   console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
