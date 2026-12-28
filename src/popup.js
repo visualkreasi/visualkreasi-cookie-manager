@@ -1,8 +1,9 @@
 // Cookie Manager popup: the cookies of the site in the current tab. The same page also runs in a
 // tab of its own as popup.html?tab=<id> (used by the browser test).
 import { PSL_RULES } from './psl.js';
-import { makeRules } from './domain.js';
+import { makeRules, cookieKey } from './domain.js';
 import { accessPatterns, hasAccess, requestAccess, patternHost, grantedOrigins, sitesLosingAccess, removeAccess } from './access.js';
+import { listCookies, watchCookies } from './cookie-store.js';
 
 const RULES = makeRules(PSL_RULES);
 // Browsers refuse extensions on their own extension stores (measured in Brave, Chrome and Edge
@@ -13,6 +14,10 @@ const STORE_HOSTS = ['chromewebstore.google.com', 'microsoftedge.microsoft.com']
 const state = {
   tab: null,
   renders: 0,
+  cookies: [],
+  selected: new Set(),
+  query: '',
+  stopWatching: null,
 };
 
 function element(id) {
@@ -24,6 +29,12 @@ function element(id) {
 function applyTexts() {
   for (const node of document.querySelectorAll('[data-i18n]')) {
     node.textContent = chrome.i18n.getMessage(node.dataset.i18n);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
+    node.placeholder = chrome.i18n.getMessage(node.dataset.i18nPlaceholder);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-label]')) {
+    node.setAttribute('aria-label', chrome.i18n.getMessage(node.dataset.i18nLabel));
   }
   document.documentElement.lang = chrome.i18n.getMessage('@@ui_locale').replace('_', '-');
   document.documentElement.dir = chrome.i18n.getMessage('@@bidi_dir');
@@ -139,14 +150,132 @@ async function confirmRemove() {
   await start();
 }
 
-function showReady() {
+// Cookies that match the search (case-insensitive substring of name, value, domain or path).
+function shownCookies() {
+  const query = state.query.toLowerCase();
+  if (query === '') {
+    return state.cookies;
+  }
+  return state.cookies.filter(function (cookie) {
+    return cookie.name.toLowerCase().includes(query) || cookie.value.toLowerCase().includes(query)
+      || cookie.domain.toLowerCase().includes(query) || cookie.path.toLowerCase().includes(query);
+  });
+}
+
+function flagsText(cookie) {
+  const flags = [];
+  if (cookie.hostOnly === true) {
+    flags.push('Host-only');
+  }
+  if (cookie.secure === true) {
+    flags.push('Secure');
+  }
+  if (cookie.httpOnly === true) {
+    flags.push('HttpOnly');
+  }
+  const sameSite = { no_restriction: 'SameSite=None', lax: 'SameSite=Lax', strict: 'SameSite=Strict' }[cookie.sameSite];
+  if (sameSite !== undefined) {
+    flags.push(sameSite);
+  }
+  if (cookie.partitionKey !== undefined && cookie.partitionKey !== null) {
+    flags.push('Partitioned');
+  }
+  return flags.join(' ');
+}
+
+function expiresText(cookie) {
+  if (cookie.session === true) {
+    return chrome.i18n.getMessage('session');
+  }
+  return new Date(cookie.expirationDate * 1000).toLocaleString();
+}
+
+function cell(className, text) {
+  const node = document.createElement('td');
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function renderList() {
+  const shown = shownCookies();
+  const rows = element('rows');
+  rows.replaceChildren();
+  for (const cookie of shown) {
+    const key = cookieKey(cookie);
+    const row = document.createElement('tr');
+    row.dataset.key = key;
+    const selectCell = document.createElement('td');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = state.selected.has(key);
+    box.setAttribute('aria-label', chrome.i18n.getMessage('selectCookie'));
+    box.addEventListener('click', function (event) {
+      event.stopPropagation();
+      if (box.checked) {
+        state.selected.add(key);
+      } else {
+        state.selected.delete(key);
+      }
+      renderList();
+    });
+    selectCell.append(box);
+    row.classList.toggle('selected', box.checked);
+    row.append(selectCell, cell('name', cookie.name), cell('value', cookie.value), cell('domain', cookie.domain),
+      cell('path', cookie.path), cell('expires', expiresText(cookie)), cell('flags', flagsText(cookie)));
+    rows.append(row);
+  }
+  const selectAll = element('select-all');
+  const shownSelected = shown.filter(function (cookie) { return state.selected.has(cookieKey(cookie)); }).length;
+  selectAll.checked = shown.length > 0 && shownSelected === shown.length;
+  selectAll.indeterminate = shownSelected > 0 && shownSelected < shown.length;
+  let count = shown.length === state.cookies.length
+    ? chrome.i18n.getMessage('countAll', [String(state.cookies.length)])
+    : chrome.i18n.getMessage('countShown', [String(shown.length), String(state.cookies.length)]);
+  if (state.selected.size > 0) {
+    count += ' · ' + chrome.i18n.getMessage('countSelected', [String(state.selected.size)]);
+  }
+  element('count').textContent = count;
+  const empty = element('empty');
+  empty.hidden = shown.length > 0;
+  empty.textContent = chrome.i18n.getMessage(state.cookies.length === 0 ? 'emptyList' : 'emptySearch');
+  state.renders += 1;
+  document.body.dataset.renders = String(state.renders);
+}
+
+// Reads the cookies again; selected keys that no longer exist are dropped.
+async function loadCookies() {
+  const tab = state.tab;
+  const cookies = await listCookies(tab, RULES);
+  if (state.tab !== tab) {
+    return;
+  }
+  state.cookies = cookies;
+  const keys = new Set(cookies.map(cookieKey));
+  for (const key of Array.from(state.selected)) {
+    if (!keys.has(key)) {
+      state.selected.delete(key);
+    }
+  }
+  renderList();
+}
+
+async function showReady() {
+  await loadCookies();
   showView('ready');
   if (document.body.dataset.readyMs === undefined) {
     document.body.dataset.readyMs = String(Math.round(performance.now()));
   }
+  state.stopWatching = watchCookies(state.tab, RULES, loadCookies);
 }
 
 async function start() {
+  if (state.stopWatching !== null) {
+    state.stopWatching();
+    state.stopWatching = null;
+  }
+  state.cookies = [];
+  state.selected.clear();
   const tab = await resolveTab();
   if (tab.unsupported !== undefined) {
     state.tab = null;
@@ -164,10 +293,26 @@ async function start() {
     showView('no-access');
     return;
   }
-  showReady();
+  await showReady();
 }
 
 applyTexts();
+element('search').addEventListener('input', function () {
+  state.query = element('search').value;
+  renderList();
+});
+element('select-all').addEventListener('click', function () {
+  const shown = shownCookies();
+  const select = element('select-all').checked;
+  for (const cookie of shown) {
+    if (select) {
+      state.selected.add(cookieKey(cookie));
+    } else {
+      state.selected.delete(cookieKey(cookie));
+    }
+  }
+  renderList();
+});
 element('grant').addEventListener('click', function () {
   // No await before the request: the browser shows its dialog only during the click.
   requestAccess(state.tab.host, RULES).then(function (granted) {
