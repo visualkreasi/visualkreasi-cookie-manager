@@ -3,7 +3,8 @@
 import { PSL_RULES } from './psl.js';
 import { makeRules, cookieKey, cookieDomains } from './domain.js';
 import { accessPatterns, hasAccess, requestAccess, patternHost, grantedOrigins, sitesLosingAccess, removeAccess } from './access.js';
-import { listCookies, watchCookies, saveCookie, removeCookies, sameHost, detailsKey } from './cookie-store.js';
+import { listCookies, watchCookies, saveCookie, removeCookies, sameHost, detailsKey, cookieShownForTab } from './cookie-store.js';
+import { toJson, toNetscape, toHeader, exportFileName } from './cookie-format.js';
 
 const RULES = makeRules(PSL_RULES);
 // Browsers refuse extensions on their own extension stores (measured in Brave, Chrome and Edge
@@ -241,6 +242,7 @@ function renderList() {
   }
   element('count').textContent = count;
   element('delete').disabled = state.selected.size === 0;
+  element('copy-value').disabled = state.selected.size !== 1;
   const empty = element('empty');
   empty.hidden = shown.length > 0;
   empty.textContent = chrome.i18n.getMessage(state.cookies.length === 0 ? 'emptyList' : 'emptySearch');
@@ -469,8 +471,55 @@ async function confirmDelete() {
   element('delete-confirm').hidden = true;
 }
 
+function showStatus(text) {
+  element('status').textContent = text;
+  element('status').hidden = false;
+}
+
+// The selected cookies, or every shown cookie when none is selected.
+function chosenCookies() {
+  return state.selected.size > 0 ? selectedCookies() : shownCookies();
+}
+
+// Writes the text to the clipboard inside the click (no clipboardWrite permission needed).
+function copyText(text, done) {
+  navigator.clipboard.writeText(text).then(function () {
+    showStatus(done);
+  }, function (error) {
+    showStatus(chrome.i18n.getMessage('copyFailed', [error && error.message ? error.message : String(error)]));
+  });
+}
+
+// Cookies the browser sends with a request to the tab's exact address (path and scheme).
+async function headerCookies() {
+  const tab = state.tab;
+  const plain = await chrome.cookies.getAll({ url: tab.url, storeId: tab.storeId });
+  const partitioned = await chrome.cookies.getAll({ url: tab.url, storeId: tab.storeId, partitionKey: {} });
+  const byKey = new Map();
+  for (const cookie of plain.concat(partitioned)) {
+    if (cookieShownForTab(cookie, tab, RULES)) {
+      byKey.set(cookieKey(cookie), cookie);
+    }
+  }
+  return Array.from(byKey.values());
+}
+
+// Saves the text as a file through a link to a blob URL (no downloads permission needed).
+function download(text, name, type) {
+  const url = URL.createObjectURL(new Blob([text], { type: type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+}
+
 async function start() {
   closePanels();
+  element('status').hidden = true;
   if (state.stopWatching !== null) {
     state.stopWatching();
     state.stopWatching = null;
@@ -534,6 +583,51 @@ element('editor').addEventListener('change', updateKeyNote);
 element('f-session').addEventListener('change', function () { element('f-expires').disabled = element('f-session').checked; });
 element('f-cancel').addEventListener('click', closePanels);
 element('delete').addEventListener('click', showDeleteConfirm);
+element('copy-value').addEventListener('click', function () {
+  const chosen = selectedCookies();
+  if (chosen.length === 1) {
+    copyText(chosen[0].value, chrome.i18n.getMessage('copiedValue'));
+  }
+});
+element('copy-json').addEventListener('click', function () {
+  const chosen = chosenCookies();
+  copyText(toJson(chosen), chrome.i18n.getMessage('copiedCookies', [String(chosen.length)]));
+});
+element('copy-txt').addEventListener('click', function () {
+  const chosen = chosenCookies();
+  const result = toNetscape(chosen);
+  let done = chrome.i18n.getMessage('copiedCookies', [String(chosen.length - result.excludedPartitioned)]);
+  if (result.excludedPartitioned > 0) {
+    done += ' ' + chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]);
+  }
+  copyText(result.text, done);
+});
+element('copy-header').addEventListener('click', function () {
+  // The clipboard write must start inside the click; the cookies are read first through a
+  // promise that ClipboardItem accepts.
+  const url = state.tab.url;
+  const text = headerCookies().then(function (cookies) {
+    return new Blob([toHeader(cookies)], { type: 'text/plain' });
+  });
+  navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).then(function () {
+    showStatus(chrome.i18n.getMessage('copiedHeader', [url]));
+  }, function (error) {
+    showStatus(chrome.i18n.getMessage('copyFailed', [error && error.message ? error.message : String(error)]));
+  });
+});
+element('export-json').addEventListener('click', function () {
+  download(toJson(chosenCookies()), exportFileName(state.tab.host, new Date(), 'json'), 'application/json');
+  showStatus(chrome.i18n.getMessage('exportWarning'));
+});
+element('export-txt').addEventListener('click', function () {
+  const result = toNetscape(chosenCookies());
+  download(result.text, exportFileName(state.tab.host, new Date(), 'txt'), 'text/plain');
+  let message = chrome.i18n.getMessage('exportWarning');
+  if (result.excludedPartitioned > 0) {
+    message += ' ' + chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]);
+  }
+  showStatus(message);
+});
 element('delete-no').addEventListener('click', function () { element('delete-confirm').hidden = true; });
 element('delete-yes').addEventListener('click', confirmDelete);
 element('remove-no').addEventListener('click', function () { element('remove-confirm').hidden = true; });
