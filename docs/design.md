@@ -64,6 +64,23 @@ Chrome 159, 2026-12-28):
    three; at `/` it deleted two (Brave and Chrome 159, `probe/probe-rm.mjs`). Setting the same
    name, domain, path (and partition) again with an expiry in the past deletes exactly that one.
    `cookies.set` can also return another cookie with the same name than the one it wrote.
+9. Private windows: a browser started with `--incognito` (Microsoft Edge: `--inprivate`; Edge
+   ignores `--incognito`) opens its first tab in a private window. With the extension allowed in
+   private windows, `getAllCookieStores` lists that tab under store `"1"` and the normal tabs
+   under `"0"` (Brave 159, `probe/probe-incognito2.mjs`). In Brave, Chrome and Edge 159 the
+   popup of the private tab lists only the private cookies and the popup of a normal tab only
+   the normal ones (`test/e2e.mjs`).
+10. A tab of a separate browser context made with the DevTools command
+    `Target.createBrowserContext`, with the extension allowed in private windows: `tabs.query`
+    lists it (incognito, with its address), `chrome.tabs.get(id)` rejects with "No tab with id",
+    and `getAllCookieStores` lists only store `"0"` without it (Brave 159,
+    `probe/probe-incognito3.mjs`; the `tabs.get` rejection also in Chrome and Edge 159,
+    `test/e2e.mjs`). The popup opened with `?tab=<id>` shows "The address of this tab can't be
+    read". A tab the popup can read but no store lists gets its own message ("no cookie store
+    for this tab"); the test produces that answer with a test-only script in a copy, because a
+    headless test cannot open the toolbar popup inside that context.
+11. Microsoft Edge opens `chrome://version` as `edge://version`; the test reads the address of
+    the version page from the target it opened instead of assuming the scheme.
 
 ## Approaches considered
 
@@ -216,7 +233,12 @@ Approach chosen by me; Tian said "do it yourself".
   access, no network. Each check gets a mutation control that proves it fails on broken code.
   The permission dialog cannot be clicked in a test; the test copy grants the patterns in its
   manifest, and Tian clicks the real dialog in Brave.
-- The popup's time from load to list shown is measured and reported (not assumed).
+- The popup's time from load to list shown is measured and reported (not assumed). Measured
+  2026-12-28 in headless browsers 159 on this MacBook, from the start of the page to the list
+  shown: Brave 32 ms (39 cookies) and 31 ms (159 cookies), Chrome 27 ms and 32 ms, Edge 42 ms
+  and 54 ms. 159 is the most cookies the browser kept for `example.test` when the test set 180.
+- The unchanged extension is opened through its real popup with the keyboard shortcut
+  (`Input.dispatchKeyEvent`), so the `activeTab` path is tested as a person uses it.
 
 ## Visual design
 
