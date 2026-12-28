@@ -35,9 +35,6 @@
   "grantRefused": {
     "message": "Akses tidak diizinkan."
   },
-  "hostChanged": {
-    "message": "Tab pindah ke situs lain. Tidak ada yang diubah. Sekarang yang tampil cookie situs baru."
-  },
   "removeAccess": {
     "message": "Cabut akses ke situs ini"
   },
@@ -139,5 +136,89 @@
   },
   "session": {
     "message": "Sesi"
+  },
+  "add": {
+    "message": "Tambah"
+  },
+  "delete": {
+    "message": "Hapus"
+  },
+  "save": {
+    "message": "Simpan"
+  },
+  "editorAdd": {
+    "message": "Tambah cookie"
+  },
+  "editorEdit": {
+    "message": "Edit cookie"
+  },
+  "hostOnlyOption": {
+    "message": "Host saja: $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "domainOption": {
+    "message": "Cookie domain: $DOMAIN$ dan subdomainnya",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "sameSiteUnspecified": {
+    "message": "Tidak diatur"
+  },
+  "keyChangeNote": {
+    "message": "Nama, domain, atau path berubah: cookie baru dibuat dan cookie lama akan dihapus."
+  },
+  "partitionNote": {
+    "message": "Cookie partitioned milik $SITE$. Partition-nya tetap.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorRefused": {
+    "message": "Browser menolak cookie ini."
+  },
+  "errorDate": {
+    "message": "Isi tanggal dan jam yang valid, atau pilih Sesi."
+  },
+  "errorPast": {
+    "message": "Tanggal ini sudah lewat, sehingga cookie akan terhapus. Untuk menghapus cookie, pilih cookie lalu klik Hapus."
+  },
+  "errorOldNotDeleted": {
+    "message": "Cookie baru tersimpan, tetapi cookie lama tidak bisa dihapus: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteConfirm": {
+    "message": "Hapus $COUNT$ cookie yang dipilih?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteFailed": {
+    "message": "$COUNT$ cookie tidak bisa dihapus: $MESSAGE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "message": {
+        "content": "$2"
+      }
+    }
+  },
+  "hostChanged": {
+    "message": "Tab pindah ke situs lain. Tidak ada yang diubah."
   }
 }

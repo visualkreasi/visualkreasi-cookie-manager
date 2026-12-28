@@ -37,9 +37,6 @@
   "grantRefused": {
     "message": "Access was not allowed."
   },
-  "hostChanged": {
-    "message": "The tab went to another site. Nothing was changed. The cookies of the new site are shown now."
-  },
   "removeAccess": {
     "message": "Remove access to this site"
   },
@@ -141,5 +138,89 @@
   },
   "session": {
     "message": "Session"
+  },
+  "add": {
+    "message": "Add"
+  },
+  "delete": {
+    "message": "Delete"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "editorAdd": {
+    "message": "Add cookie"
+  },
+  "editorEdit": {
+    "message": "Edit cookie"
+  },
+  "hostOnlyOption": {
+    "message": "Host only: $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "domainOption": {
+    "message": "Domain cookie: $DOMAIN$ and subdomains",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "sameSiteUnspecified": {
+    "message": "Not set"
+  },
+  "keyChangeNote": {
+    "message": "Name, domain or path changed: a new cookie is created and the old cookie will be deleted."
+  },
+  "partitionNote": {
+    "message": "Partitioned cookie of $SITE$. The partition stays as it is.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorRefused": {
+    "message": "The browser refused this cookie."
+  },
+  "errorDate": {
+    "message": "Enter a valid date and time, or choose Session."
+  },
+  "errorPast": {
+    "message": "This date is in the past, which would delete the cookie. To delete a cookie, select it and click Delete."
+  },
+  "errorOldNotDeleted": {
+    "message": "The new cookie was saved, but the old cookie could not be deleted: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteConfirm": {
+    "message": "Delete $COUNT$ selected cookies?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "deleteFailed": {
+    "message": "$COUNT$ cookies could not be deleted: $MESSAGE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "message": {
+        "content": "$2"
+      }
+    }
+  },
+  "hostChanged": {
+    "message": "The tab went to another site. Nothing was changed."
   }
 }

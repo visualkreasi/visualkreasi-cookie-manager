@@ -188,3 +188,60 @@ main {
   font-size: 11px;
   color: var(--color-ink-soft);
 }
+
+.toolbar button {
+  padding: 5px 12px;
+}
+.notice {
+  margin: 0;
+  padding: 8px 14px;
+  background: var(--color-yellowish);
+  font-weight: 600;
+}
+.editor {
+  background: var(--color-white);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  overflow: auto;
+  max-height: 440px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.grid > label,
+.grid > .label {
+  font-weight: 600;
+}
+.grid input[type=text],
+.grid textarea,
+.grid select,
+.grid input[type=datetime-local] {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1.5px solid var(--color-kokushoku);
+  border-radius: var(--radius-field);
+  background: var(--color-white);
+  color: var(--color-kokushoku);
+  min-width: 0;
+}
+.grid textarea {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.inline label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

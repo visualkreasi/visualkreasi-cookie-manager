@@ -25,6 +25,8 @@
     <button id="sites-close" type="button" data-i18n="close"></button>
   </section>
 
+  <p id="notice" class="notice" role="status" hidden></p>
+
   <main>
     <section id="view-unsupported" class="panel" hidden>
       <p id="unsupported-text"></p>
@@ -38,15 +40,60 @@
       <p id="grant-refused" class="error" role="alert" hidden data-i18n="grantRefused"></p>
     </section>
 
-    <section id="view-host-changed" class="panel" hidden>
-      <p data-i18n="hostChanged"></p>
-    </section>
-
     <section id="view-ready" hidden>
       <div class="toolbar">
         <input id="search" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder">
         <span id="count" class="muted"></span>
+        <button id="add" type="button" data-i18n="add"></button>
+        <button id="delete" class="danger" type="button" data-i18n="delete" disabled></button>
       </div>
+
+      <div id="delete-confirm" class="panel confirm" hidden>
+        <p id="delete-text"></p>
+        <p id="delete-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="delete-yes" class="danger" type="button" data-i18n="delete"></button>
+          <button id="delete-no" type="button" data-i18n="cancel"></button>
+        </div>
+      </div>
+
+      <form id="editor" class="panel editor" novalidate hidden>
+        <h2 id="editor-title"></h2>
+        <div class="grid">
+          <label for="f-name" data-i18n="columnName"></label>
+          <input id="f-name" type="text" autocomplete="off" spellcheck="false">
+          <label for="f-value" data-i18n="columnValue"></label>
+          <textarea id="f-value" rows="3" autocomplete="off" spellcheck="false"></textarea>
+          <label for="f-domain" data-i18n="columnDomain"></label>
+          <select id="f-domain"></select>
+          <label for="f-path" data-i18n="columnPath"></label>
+          <input id="f-path" type="text" autocomplete="off" spellcheck="false">
+          <span class="label" data-i18n="columnExpires"></span>
+          <div class="inline">
+            <label><input id="f-session" type="checkbox"> <span data-i18n="session"></span></label>
+            <input id="f-expires" type="datetime-local" step="1" data-i18n-label="columnExpires">
+          </div>
+          <span class="label" data-i18n="columnFlags"></span>
+          <div class="inline">
+            <label><input id="f-secure" type="checkbox"> Secure</label>
+            <label><input id="f-httponly" type="checkbox"> HttpOnly</label>
+            <label for="f-samesite">SameSite</label>
+            <select id="f-samesite">
+              <option value="unspecified" data-i18n="sameSiteUnspecified"></option>
+              <option value="no_restriction">None</option>
+              <option value="lax">Lax</option>
+              <option value="strict">Strict</option>
+            </select>
+          </div>
+        </div>
+        <p id="f-partition-note" class="muted" hidden></p>
+        <p id="f-key-note" class="muted" data-i18n="keyChangeNote" hidden></p>
+        <p id="f-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="f-save" class="primary" type="submit" data-i18n="save"></button>
+          <button id="f-cancel" type="button" data-i18n="cancel"></button>
+        </div>
+      </form>
       <div id="remove-confirm" class="panel confirm" hidden>
         <p data-i18n="removeConfirmText"></p>
         <ul id="removing-domains" class="domains"></ul>
