@@ -58,6 +58,12 @@ Chrome 159, 2026-12-28):
    `test/e2e.mjs`).
 7. Without `activeTab`, `tabs` or a host permission, `tabs.get(id).url` is `undefined`
    (`test/e2e.mjs`), so the popup needs `activeTab` to know the site before access is granted.
+8. `chrome.cookies.remove({url, name})` deletes every cookie with that name that the browser
+   would send to the URL, not one cookie: with `dup` on `app.example.test` path `/`, path
+   `/admin` and on `.example.test`, removing at `https://app.example.test/admin` deleted all
+   three; at `/` it deleted two (Brave and Chrome 159, `probe/probe-rm.mjs`). Setting the same
+   name, domain, path (and partition) again with an expiry in the past deletes exactly that one.
+   `cookies.set` can also return another cookie with the same name than the one it wrote.
 
 ## Approaches considered
 
@@ -149,6 +155,16 @@ Approach chosen by me; Tian said "do it yourself".
   cookie is set first and the old one removed only after the set succeeded; the form says
   "the old cookie will be deleted".
 - Delete: selected rows, after an inline confirmation in the popup (no `confirm()` dialog).
+  Each cookie is deleted by setting its exact name, domain, path, Secure flag, partition and
+  store again with an expiry in the past, then looked up to confirm it is gone; `cookies.remove`
+  is never used (fact 8). The same applies to the old cookie after a rename.
+- Whether a save worked is decided by looking up the cookie under the key of the form's
+  details, never from the cookie `cookies.set` returns (fact 8).
+- Before every write (save, delete, import) the tab's address is read again; when the host is
+  no longer the managed host, nothing is written, a notice says so, and the manager starts again
+  for the tab's current address.
+- A past expiry in the form is refused with a message pointing to Delete, because it would
+  delete the cookie.
 
 ### Copy, export, import
 
