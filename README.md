@@ -35,8 +35,9 @@ What you can do in the popup:
   and no domain); a refused cookie shows the browser's message and nothing changes.
 - **Delete** the selected cookies, after a confirmation in the popup.
 - **Copy:** the value of the one selected cookie; the selected cookies (or all shown cookies when
-  none is selected) as JSON or as Netscape `cookies.txt`; or the `Cookie` header the browser sends
-  to the page's exact address.
+  none is selected) as JSON or as Netscape `cookies.txt`; or a `Cookie` header with the cookies
+  the browser sends to the page's exact address, longer paths first, then by name (this order is
+  not checked against the order the browser itself sends).
 - **Export** the selected cookies (or all shown cookies) as a JSON or `cookies.txt` file. The file
   contains the website's login sessions: keep it private.
 - **Import** a JSON file (an array of cookies as this extension and other cookie extensions

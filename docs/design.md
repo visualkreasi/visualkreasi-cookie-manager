@@ -81,6 +81,12 @@ Chrome 159, 2026-12-28):
     headless test cannot open the toolbar popup inside that context.
 11. Microsoft Edge opens `chrome://version` as `edge://version`; the test reads the address of
     the version page from the target it opened instead of assuming the scheme.
+12. `cookies.set` with `domain` equal to a host that has no registrable domain (`localhost`,
+    `127.0.0.1`) writes a host-only cookie. An expiring `cookies.set` with an empty name and an
+    empty value is refused (`Failed to parse or set cookie named "".`); with a non-empty value
+    it deletes the nameless cookie (Brave, Chrome and Edge 159, `probe/probe-review.mjs`). The
+    editor therefore offers no domain option on such hosts, import writes such entries as
+    host-only, and delete uses the value `x` for a cookie with an empty name.
 
 ## Approaches considered
 

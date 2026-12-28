@@ -50,7 +50,8 @@ export function toNetscape(cookies) {
   return { text: text, excludedPartitioned: excludedPartitioned };
 }
 
-// Value of a Cookie request header: longer paths first (as browsers send them), then by name.
+// Value of a Cookie request header: longer paths first, then by name. This order is not checked
+// against the order the browser itself sends.
 export function toHeader(cookies) {
   const sorted = cookies.slice().sort(function (a, b) {
     if (a.path.length !== b.path.length) {
