@@ -124,9 +124,11 @@ async function exists(tab, cookie) {
 // name the browser would send to the URL (measured in Brave and Chrome 159: removing "dup" at
 // /admin also deleted "dup" at / and "dup" of the parent domain).
 async function removeExact(tab, cookie) {
+  // A cookie with an empty name needs a non-empty value: the browser refuses an empty name with
+  // an empty value (measured in Brave, Chrome and Edge 159).
   const details = {
     name: cookie.name,
-    value: '',
+    value: cookie.name === '' ? 'x' : '',
     domain: bareDomain(cookie.domain),
     hostOnly: cookie.hostOnly,
     path: cookie.path,
