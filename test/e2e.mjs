@@ -439,6 +439,197 @@ try {
     await waitFor(cdp, manager.session, 'document.body.dataset.renders !== ' + JSON.stringify(before), 'control: a cookie of the host refreshes', 20);
     await closeTarget(cdp, other);
   });
+
+  // ---- Add, edit, delete ----
+  const clear = "(() => { const s = document.getElementById('search'); s.value = ''; s.dispatchEvent(new Event('input')); })()";
+  await evaluate(cdp, manager.session, clear);
+  const findCookie = async function (name, domain, path) {
+    return (await browserCookies()).filter(function (c) { return c.name === name && (domain === undefined || c.domain === domain) && (path === undefined || c.path === path); });
+  };
+  const rowExpression = function (name, domain, path) {
+    return "Array.from(document.querySelectorAll('#rows tr')).find(r => r.querySelector('.name').textContent === " + JSON.stringify(name)
+      + (domain === undefined ? '' : " && r.querySelector('.domain').textContent === " + JSON.stringify(domain))
+      + (path === undefined ? '' : " && r.querySelector('.path').textContent === " + JSON.stringify(path)) + ')';
+  };
+  const openEditor = async function (name, domain, path) {
+    await waitFor(cdp, manager.session, '!!' + rowExpression(name, domain, path), 'row ' + name);
+    await evaluate(cdp, manager.session, rowExpression(name, domain, path) + ".querySelector('.name').click()");
+    await waitFor(cdp, manager.session, visibleText('#editor'), 'editor');
+  };
+  const setField = function (id, value) {
+    return evaluate(cdp, manager.session, "(() => { const f = document.getElementById(" + JSON.stringify(id) + "); if (f.type === 'checkbox') { f.checked = " + JSON.stringify(value) + "; } else { f.value = " + JSON.stringify(value) + "; } f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  };
+  const save = async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('f-save').click()");
+    await waitFor(cdp, manager.session, "document.getElementById('editor').hidden || !document.getElementById('f-error').hidden", 'save finished');
+    return evaluate(cdp, manager.session, "document.getElementById('editor').hidden ? 'saved' : document.getElementById('f-error').textContent");
+  };
+  const snapshot = async function () {
+    return (await browserCookies()).map(function (c) { return [c.name, c.domain, c.path, c.value, c.expires, c.secure, c.httpOnly, c.sameSite || '', JSON.stringify(c.partitionKey || null)].join('|'); }).sort();
+  };
+
+  await check('add: a host-only session cookie', async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('add').click()");
+    await waitFor(cdp, manager.session, visibleText('#editor'), 'editor');
+    await setField('f-name', 'made');
+    await setField('f-value', 'v1');
+    assert.equal(await save(), 'saved');
+    const made = await findCookie('made');
+    assert.equal(made.length, 1);
+    assert.equal(made[0].domain, 'app.example.test');
+    assert.equal(made[0].session, true);
+    await waitFor(cdp, manager.session, '!!' + rowExpression('made'), 'made row', 20);
+  });
+
+  await check('edit: saving a long HTML value unchanged keeps it byte-identical', async function () {
+    await openEditor('xss');
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('f-value').value"), XSS_VALUE);
+    assert.equal(await save(), 'saved');
+    const xss = await findCookie('xss');
+    assert.equal(xss.length, 1);
+    assert.equal(xss[0].value, XSS_VALUE);
+  });
+
+  await check('edit: changing the value keeps the same cookie', async function () {
+    await openEditor('deep');
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('f-key-note').hidden"), true);
+    await setField('f-value', 'changed');
+    assert.equal(await save(), 'saved');
+    const deep = await findCookie('deep');
+    assert.equal(deep.length, 1);
+    assert.equal(deep[0].value, 'changed');
+    assert.equal(deep[0].path, '/admin');
+  });
+
+  await check('edit: renaming creates the new cookie and deletes the old one', async function () {
+    await openEditor('hostonly');
+    await setField('f-name', 'renamed');
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('f-key-note').hidden"), false);
+    assert.equal(await save(), 'saved');
+    assert.equal((await findCookie('renamed', 'app.example.test', '/')).length, 1);
+    assert.equal((await findCookie('hostonly')).length, 0);
+  });
+
+  await check('edit: changing the path moves the cookie, the other cookies stay', async function () {
+    await openEditor('parent');
+    await setField('f-path', '/x');
+    assert.equal(await save(), 'saved');
+    assert.equal((await findCookie('parent', '.example.test', '/x')).length, 1);
+    assert.equal((await findCookie('parent', '.example.test', '/')).length, 0);
+    assert.equal((await findCookie('dup', '.example.test', '/')).length, 1);
+  });
+
+  await check('edit: the browser refuses SameSite=None without Secure; the error is shown and nothing changes', async function () {
+    const before = await snapshot();
+    await openEditor('made');
+    await setField('f-samesite', 'no_restriction');
+    await setField('f-secure', false);
+    const result = await save();
+    assert.notEqual(result, 'saved');
+    assert.ok(result.length > 0);
+    assert.deepEqual(await snapshot(), before);
+    await evaluate(cdp, manager.session, "document.getElementById('f-cancel').click()");
+  });
+
+  await check('add: a __Host- cookie with a domain is refused, nothing is written', async function () {
+    const before = await snapshot();
+    await evaluate(cdp, manager.session, "document.getElementById('add').click()");
+    await waitFor(cdp, manager.session, visibleText('#editor'), 'editor');
+    await setField('f-name', '__Host-x');
+    await setField('f-value', '1');
+    await setField('f-secure', true);
+    await setField('f-domain', 'example.test');
+    assert.notEqual(await save(), 'saved');
+    assert.deepEqual(await snapshot(), before);
+    await evaluate(cdp, manager.session, "document.getElementById('f-cancel').click()");
+  });
+
+  await check('edit: a past expiry is refused by the form', async function () {
+    const before = await snapshot();
+    await openEditor('made');
+    await setField('f-session', false);
+    await setField('f-expires', '2001-01-01T00:00:00');
+    assert.equal(await save(), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("errorPast")'));
+    assert.deepEqual(await snapshot(), before);
+    await evaluate(cdp, manager.session, "document.getElementById('f-cancel').click()");
+  });
+
+  await check('edit: of three cookies named dup, only the one edited changes', async function () {
+    await openEditor('dup', 'app.example.test', '/admin');
+    await setField('f-value', 'admin2');
+    assert.equal(await save(), 'saved');
+    assert.equal((await findCookie('dup', 'app.example.test', '/admin'))[0].value, 'admin2');
+    assert.equal((await findCookie('dup', 'app.example.test', '/'))[0].value, 'root');
+    assert.equal((await findCookie('dup', '.example.test', '/'))[0].value, 'parent');
+  });
+
+  const selectRow = function (name, domain, path) {
+    return evaluate(cdp, manager.session, rowExpression(name, domain, path) + ".querySelector('input[type=checkbox]').click()");
+  };
+
+  await check('delete: inline confirmation; Cancel removes nothing, Delete removes exactly the selected', async function () {
+    await selectRow('made');
+    await selectRow('renamed');
+    const before = await snapshot();
+    await evaluate(cdp, manager.session, "document.getElementById('delete').click()");
+    await waitFor(cdp, manager.session, visibleText('#delete-confirm'), 'delete confirmation');
+    await evaluate(cdp, manager.session, "document.getElementById('delete-no').click()");
+    assert.deepEqual(await snapshot(), before);
+    await evaluate(cdp, manager.session, "document.getElementById('delete').click()");
+    await waitFor(cdp, manager.session, visibleText('#delete-confirm'), 'delete confirmation');
+    await evaluate(cdp, manager.session, "document.getElementById('delete-yes').click()");
+    await waitFor(cdp, manager.session, "document.getElementById('delete-confirm').hidden", 'delete finished');
+    const after = await snapshot();
+    assert.deepEqual(after, before.filter(function (line) { return !line.startsWith('made|') && !line.startsWith('renamed|'); }));
+  });
+
+  await check('delete: of three cookies named dup, only the selected one is deleted', async function () {
+    await selectRow('dup', 'app.example.test', '/');
+    await evaluate(cdp, manager.session, "document.getElementById('delete').click()");
+    await waitFor(cdp, manager.session, visibleText('#delete-confirm'), 'delete confirmation');
+    await evaluate(cdp, manager.session, "document.getElementById('delete-yes').click()");
+    await waitFor(cdp, manager.session, "document.getElementById('delete-confirm').hidden", 'delete finished');
+    assert.equal((await findCookie('dup', 'app.example.test', '/')).length, 0);
+    assert.equal((await findCookie('dup', 'app.example.test', '/admin')).length, 1);
+    assert.equal((await findCookie('dup', '.example.test', '/')).length, 1);
+  });
+
+  await check('delete: an HttpOnly cookie', async function () {
+    await selectRow('http_only');
+    await evaluate(cdp, manager.session, "document.getElementById('delete').click()");
+    await waitFor(cdp, manager.session, visibleText('#delete-confirm'), 'delete confirmation');
+    await evaluate(cdp, manager.session, "document.getElementById('delete-yes').click()");
+    await waitFor(cdp, manager.session, "document.getElementById('delete-confirm').hidden", 'delete finished');
+    assert.equal((await findCookie('http_only')).length, 0);
+  });
+
+  if (selfpartStored) {
+    await check('edit: a partitioned cookie keeps its partition', async function () {
+      const before = (await findCookie('selfpart'))[0];
+      await openEditor('selfpart');
+      await setField('f-value', '2');
+      assert.equal(await save(), 'saved');
+      const after = await findCookie('selfpart');
+      assert.equal(after.length, 1);
+      assert.equal(after[0].value, '2');
+      assert.deepEqual(after[0].partitionKey, before.partitionKey);
+    });
+  } else {
+    notApplicable('edit: a partitioned cookie keeps its partition', 'the browser did not store the partitioned test cookie');
+  }
+
+  await check('host changed: no write for the old site, the notice is shown', async function () {
+    await openEditor('deep');
+    await setField('f-value', 'must-not-be-written');
+    await cdp.send('Page.navigate', { url: site('other.example.test', '/moved') }, app.session);
+    await waitFor(cdp, app.session, 'location.href === ' + JSON.stringify(site('other.example.test', '/moved')) + " && document.readyState === 'complete'", 'navigation');
+    await evaluate(cdp, manager.session, "document.getElementById('f-save').click()");
+    await waitFor(cdp, manager.session, visibleText('#notice'), 'notice');
+    assert.equal((await findCookie('deep'))[0].value, 'changed');
+    assert.notEqual(await evaluate(cdp, manager.session, "document.getElementById('host').textContent"), 'app.example.test');
+    await cdp.send('Page.navigate', { url: app.address }, app.session);
+    await waitFor(cdp, app.session, 'location.href === ' + JSON.stringify(app.address) + " && document.readyState === 'complete'", 'navigation back');
+  });
 } catch (error) {
   console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
   results.push('FAIL');
