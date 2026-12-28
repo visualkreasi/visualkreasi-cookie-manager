@@ -1,7 +1,7 @@
 // Parsing of imported cookie text (JSON array or Netscape cookies.txt) into the details the
 // browser's cookies.set takes. Every entry is checked; entries that fail a check are skipped
 // with a reason. Pure functions, no browser APIs.
-import { cookieBelongsToHost } from './domain.js';
+import { cookieBelongsToHost, registrableDomain } from './domain.js';
 
 export const MAX_IMPORT_BYTES = 1048576;
 export const MAX_IMPORT_COOKIES = 1000;
@@ -68,7 +68,10 @@ function readJsonEntry(entry, host, rules, nowSeconds, site) {
       return { reason: 'invalid-flag' };
     }
   }
-  const hostOnly = !(domain.dotted || entry.hostOnly === false);
+  // A host without registrable domain (IP address, localhost, a public suffix) has no domain
+  // cookies: the browser writes a domain equal to the host as host-only (measured in Brave,
+  // Chrome and Edge 159).
+  const hostOnly = registrableDomain(host, rules) === null || !(domain.dotted || entry.hostOnly === false);
   if (!cookieBelongsToHost({ domain: domain.domain, hostOnly: hostOnly }, host, rules)) {
     return { reason: 'foreign-domain' };
   }
@@ -147,7 +150,10 @@ function readNetscapeLine(line, host, rules, nowSeconds) {
   if ((fields[1] !== 'TRUE' && fields[1] !== 'FALSE') || (fields[3] !== 'TRUE' && fields[3] !== 'FALSE')) {
     return { reason: 'invalid-flag' };
   }
-  const hostOnly = !(domain.dotted || fields[1] === 'TRUE');
+  // A host without registrable domain (IP address, localhost, a public suffix) has no domain
+  // cookies: the browser writes a domain equal to the host as host-only (measured in Brave,
+  // Chrome and Edge 159).
+  const hostOnly = registrableDomain(host, rules) === null || !(domain.dotted || fields[1] === 'TRUE');
   if (!cookieBelongsToHost({ domain: domain.domain, hostOnly: hostOnly }, host, rules)) {
     return { reason: 'foreign-domain' };
   }

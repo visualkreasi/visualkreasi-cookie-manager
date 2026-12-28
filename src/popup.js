@@ -1,7 +1,7 @@
 // Cookie Manager popup: the cookies of the site in the current tab. The same page also runs in a
 // tab of its own as popup.html?tab=<id> (used by the browser test).
 import { PSL_RULES } from './psl.js';
-import { makeRules, cookieKey, cookieDomains, siteOf } from './domain.js';
+import { makeRules, cookieKey, cookieDomains, registrableDomain, siteOf } from './domain.js';
 import { accessPatterns, hasAccess, requestAccess, patternHost, grantedOrigins, sitesLosingAccess, removeAccess } from './access.js';
 import { listCookies, watchCookies, saveCookie, removeCookies, sameHost, detailsKey, cookieShownForTab } from './cookie-store.js';
 import { toJson, toNetscape, toHeader, exportFileName } from './cookie-format.js';
@@ -401,7 +401,10 @@ function openEditor(cookie) {
   hostOnly.value = '';
   hostOnly.textContent = chrome.i18n.getMessage('hostOnlyOption', [host]);
   domainSelect.append(hostOnly);
-  for (const domain of cookieDomains(host, RULES)) {
+  // A host without registrable domain gets no domain option: the browser writes a domain equal to
+  // the host as host-only (measured in Brave, Chrome and Edge 159).
+  const domains = registrableDomain(host, RULES) === null ? [] : cookieDomains(host, RULES);
+  for (const domain of domains) {
     const option = document.createElement('option');
     option.value = domain;
     option.textContent = chrome.i18n.getMessage('domainOption', [domain]);

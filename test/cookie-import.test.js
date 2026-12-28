@@ -179,3 +179,17 @@ test('round trip through toJson and toNetscape', function () {
     { name: 'pref', value: 'x=1', domain: 'example.com', hostOnly: false, path: '/a', secure: false, httpOnly: false, sameSite: 'unspecified', expirationDate: 1893456000 },
   ]);
 });
+
+// Measured in Brave, Chrome and Edge 159 (probe/probe-review.mjs): cookies.set with domain equal
+// to a host that has no registrable domain writes a host-only cookie.
+test('a host without registrable domain: a domain entry for the host is imported as host-only', function () {
+  for (const host of ['localhost', '127.0.0.1']) {
+    for (const domain of [host, '.' + host]) {
+      const entry = base({ domain: domain, hostOnly: false });
+      const result = parseImport(JSON.stringify([entry]), host, R, NOW, 'http://' + host);
+      assert.deepEqual(result.skipped, [], host + ' ' + domain);
+      assert.equal(result.cookies[0].hostOnly, true, host + ' ' + domain);
+      assert.equal(result.cookies[0].domain, undefined, host + ' ' + domain);
+    }
+  }
+});
