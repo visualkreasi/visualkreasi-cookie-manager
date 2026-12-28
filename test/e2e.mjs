@@ -1,0 +1,327 @@
+// End-to-end test in a headless Chromium-based browser over CDP, no dependencies.
+// Run: node test/e2e.mjs <browser-path> [source-dir]
+//   e.g. node test/e2e.mjs "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+// source-dir defaults to src (another folder is used to prove the checks catch broken code).
+//
+// The browser's permission dialog cannot be clicked by a test, so most checks use a copy of
+// the extension whose manifest already grants the host permissions that "Grant access" asks
+// for on app.example.test (`*://app.example.test/*`, `*://example.test/*`). Other copies:
+// - no-access: src plus the "tabs" permission and no host permission. In the toolbar popup
+//   the click grants activeTab, which lets the popup read the tab's address; a page opened by
+//   the test gets no click, so this copy reads the address through "tabs" instead. "tabs"
+//   gives no cookie access. The test also uses this copy to find tab ids;
+// - no-tab-access: src without "activeTab" (and without "tabs"), to measure that the tab
+//   address is not readable without them;
+// - shared: grants app.example.test, example.test and other.example.test, to check the
+//   warning that removing access also removes it from other sites.
+// The manager is opened as popup.html?tab=<id> in a tab of its own, the same page the toolbar
+// popup shows.
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createSecureServer } from 'node:https';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const BROWSER = process.argv[2];
+if (!BROWSER) {
+  console.error('usage: node test/e2e.mjs <browser-path> [source-dir]');
+  process.exit(2);
+}
+const SOURCE = process.argv[3] === undefined ? resolve('src') : resolve(process.argv[3]);
+const work = mkdtempSync(join(tmpdir(), 'vk-cookie-manager-e2e-'));
+
+function makeCopy(name, change) {
+  const dir = join(work, name);
+  cpSync(SOURCE, dir, { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  change(manifest);
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
+  return dir;
+}
+const copies = {
+  test: makeCopy('test', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; }),
+  noAccess: makeCopy('no-access', function (m) { m.permissions = m.permissions.concat(['tabs']); }),
+  noTabAccess: makeCopy('no-tab-access', function (m) { m.permissions = m.permissions.filter(function (p) { return p !== 'activeTab'; }); }),
+  shared: makeCopy('shared', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*', '*://other.example.test/*']; }),
+};
+
+// ---- Test web server (HTTPS for every *.test host, one certificate) ----
+// chromewebstore.google.com is mapped to the local server too: the manager must refuse it.
+const HOSTS = ['example.test', 'app.example.test', 'sub.app.example.test', 'other.example.test', 'third.test', 'chromewebstore.google.com'];
+const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(work, 'key.pem'), '-out', join(work, 'cert.pem'), '-days', '1', '-subj', '/CN=example.test', '-addext', 'subjectAltName=' + HOSTS.map(function (h) { return 'DNS:' + h; }).join(',')], { encoding: 'utf8' });
+if (made.status !== 0) {
+  throw new Error('openssl failed: ' + made.stderr);
+}
+let requests = [];
+const COOKIES = {
+  'example.test': ['parentonly=1; Secure; Path=/'],
+  'app.example.test': [],
+  'sub.app.example.test': ['subonly=1; Secure; Path=/'],
+  'other.example.test': ['otheronly=1; Secure; Path=/'],
+  'third.test': [],
+};
+const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), cert: readFileSync(join(work, 'cert.pem')) }, function (request, response) {
+  const host = request.headers.host.split(':')[0];
+  requests.push(host + request.url);
+  const path = request.url.split('?')[0];
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' };
+  if (path === '/' || path === '/admin') {
+    headers['set-cookie'] = COOKIES[host] || [];
+  }
+  response.writeHead(200, headers);
+  response.end('<!doctype html><title>' + host + '</title><body>' + host + '</body>');
+});
+await new Promise(function (done) { secure.listen(0, '127.0.0.1', done); });
+const PORT = secure.address().port;
+const site = function (host, path) { return 'https://' + host + ':' + PORT + (path === undefined ? '/' : path); };
+const FILE_URL = 'file://' + join(work, 'file-page.html');
+writeFileSync(join(work, 'file-page.html'), '<!doctype html><title>file</title>');
+
+// ---- Browser and CDP over a pipe ----
+let browser = null;
+const sleep = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
+
+async function startBrowser() {
+  browser = spawn(BROWSER, [
+    '--headless=new', '--user-data-dir=' + join(work, 'profile'), '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+    '--no-first-run', '--no-default-browser-check', '--lang=en-US', '--window-size=1280,800',
+    '--host-resolver-rules=MAP *.test 127.0.0.1, MAP chromewebstore.google.com 127.0.0.1', '--ignore-certificate-errors', 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANGUAGE: 'en_US', LANG: 'en_US.UTF-8' }) });
+  let id = 0;
+  let pending = Buffer.alloc(0);
+  const waiting = new Map();
+  browser.stdio[4].on('data', function (chunk) {
+    pending = Buffer.concat([pending, chunk]);
+    let end = pending.indexOf(0);
+    while (end !== -1) {
+      const data = JSON.parse(pending.subarray(0, end).toString('utf8'));
+      pending = pending.subarray(end + 1);
+      if (data.id && waiting.has(data.id)) {
+        waiting.get(data.id)(data);
+        waiting.delete(data.id);
+      }
+      end = pending.indexOf(0);
+    }
+  });
+  const send = function (method, params, sessionId) {
+    return new Promise(function (done) {
+      id += 1;
+      waiting.set(id, done);
+      browser.stdio[3].write(JSON.stringify({ id: id, method: method, params: params || {}, sessionId: sessionId }) + '\0');
+    });
+  };
+  const version = await Promise.race([send('Browser.getVersion'), sleep(15000).then(function () { return null; })]);
+  if (version === null || version.error) {
+    throw new Error('browser did not start');
+  }
+  const ids = {};
+  for (const name of Object.keys(copies)) {
+    const loaded = await send('Extensions.loadUnpacked', { path: copies[name] });
+    if (loaded.error) {
+      throw new Error('Extensions.loadUnpacked failed for ' + name + ': ' + loaded.error.message);
+    }
+    ids[name] = loaded.result.id;
+  }
+  return { send: send, product: version.result.product, ids: ids };
+}
+
+async function stopBrowser() {
+  if (browser === null) {
+    return;
+  }
+  const running = browser;
+  browser = null;
+  running.kill('SIGTERM');
+  await new Promise(function (done) { running.once('exit', done); setTimeout(done, 5000); });
+}
+
+async function evaluate(cdp, session, expression) {
+  const reply = await cdp.send('Runtime.evaluate', { expression: expression, awaitPromise: true, returnByValue: true, userGesture: true }, session);
+  if (reply.error) {
+    throw new Error(reply.error.message);
+  }
+  if (reply.result.exceptionDetails) {
+    throw new Error(reply.result.exceptionDetails.exception?.description || 'evaluation error');
+  }
+  return reply.result.result.value;
+}
+
+async function waitFor(cdp, session, expression, what, tries) {
+  for (let i = 0; i < (tries || 100); i++) {
+    const value = await evaluate(cdp, session, expression).catch(function () { return false; });
+    if (value) {
+      return value;
+    }
+    await sleep(50);
+  }
+  throw new Error('timed out waiting for ' + what);
+}
+
+async function openPage(cdp, address) {
+  const targetId = (await cdp.send('Target.createTarget', { url: address })).result.targetId;
+  const session = (await cdp.send('Target.attachToTarget', { targetId: targetId, flatten: true })).result.sessionId;
+  await waitFor(cdp, session, 'location.href === ' + JSON.stringify(address) + " && document.readyState === 'complete'", 'page ' + address, 200);
+  return { targetId: targetId, session: session };
+}
+
+let helper = null;
+// Browser tab id of the page with this address, found through the no-access copy (it has "tabs").
+async function tabIdOf(cdp, address) {
+  return waitFor(cdp, helper.session, '(async () => { const t = (await chrome.tabs.query({})).find(t => t.url === ' + JSON.stringify(address) + '); return t ? t.id : 0; })()', 'tab id of ' + address);
+}
+
+// Opens popup.html?tab=<id of the page> of one copy and waits until it shows a state.
+async function openManager(cdp, copy, page) {
+  const id = await tabIdOf(cdp, page.address);
+  const address = 'chrome-extension://' + cdp.ids[copy] + '/popup.html?tab=' + id;
+  const targetId = (await cdp.send('Target.createTarget', { url: address })).result.targetId;
+  const session = (await cdp.send('Target.attachToTarget', { targetId: targetId, flatten: true })).result.sessionId;
+  await waitFor(cdp, session, "document.body && document.body.dataset.state && document.body.dataset.state !== 'loading'", 'manager state');
+  return { targetId: targetId, session: session, address: address };
+}
+
+async function closeTarget(cdp, target) {
+  await cdp.send('Target.closeTarget', { targetId: target.targetId });
+}
+
+// ---- Checks ----
+const results = [];
+async function check(name, fn) {
+  try {
+    await fn();
+    results.push('PASS');
+    console.log('PASS ' + name);
+  } catch (error) {
+    results.push('FAIL');
+    console.log('FAIL ' + name + ': ' + String(error && error.message ? error.message : error).split('\n')[0]);
+  }
+}
+function notApplicable(name, reason) {
+  console.log('N/A ' + name + ' (' + reason + ')');
+}
+
+const visibleText = function (selector) {
+  return '(() => { const el = document.querySelector(' + JSON.stringify(selector) + '); return el && el.getClientRects().length > 0 ? el.textContent.trim() : null; })()';
+};
+const visibleList = function (selector) {
+  return 'Array.from(document.querySelectorAll(' + JSON.stringify(selector) + ')).filter(el => el.getClientRects().length > 0).map(el => el.textContent.trim())';
+};
+
+let exitCode = 0;
+try {
+  const cdp = await startBrowser();
+  console.log('browser: ' + cdp.product);
+  helper = await openPage(cdp, 'chrome-extension://' + cdp.ids.noAccess + '/popup.html?tab=0');
+  const app = Object.assign(await openPage(cdp, site('app.example.test')), { address: site('app.example.test') });
+
+  // ---- Access ----
+  await check('no access: the extension asks for access and names exactly the domains it asks for', async function () {
+    const manager = await openManager(cdp, 'noAccess', app);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'no-access');
+    assert.deepEqual(await evaluate(cdp, manager.session, visibleList('#grant-domains li')), ['app.example.test', 'example.test']);
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#host')), 'app.example.test');
+    await closeTarget(cdp, manager);
+  });
+
+  await check('no access: the grant request is accepted by the manifest (no "not specified in the manifest" error)', async function () {
+    const manager = await openManager(cdp, 'noAccess', app);
+    const outcome = await evaluate(cdp, manager.session, "(async () => { const p = chrome.permissions.request({ origins: ['*://app.example.test/*', '*://example.test/*'] }).then(v => 'resolved ' + v, e => 'rejected ' + e.message); return Promise.race([p, new Promise(r => setTimeout(() => r('pending'), 1500))]); })()");
+    assert.ok(!outcome.startsWith('rejected'), outcome);
+    const control = await evaluate(cdp, manager.session, "chrome.permissions.request({ origins: ['ftp://app.example.test/*'] }).then(v => 'resolved ' + v, e => 'rejected ' + e.message)");
+    assert.ok(control.startsWith('rejected'), 'control: a pattern outside the manifest is refused, got ' + control);
+    await closeTarget(cdp, manager);
+  });
+
+  await check('access: with the host permissions granted the manager is ready', async function () {
+    const manager = await openManager(cdp, 'test', app);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'ready');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#host')), 'app.example.test');
+    await closeTarget(cdp, manager);
+  });
+
+  await check('unsupported: a browser page cannot be managed', async function () {
+    const page = Object.assign(await openPage(cdp, 'chrome://version/'), { address: 'chrome://version/' });
+    const manager = await openManager(cdp, 'noAccess', page);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedScheme")'));
+    await closeTarget(cdp, manager);
+    await closeTarget(cdp, page);
+  });
+
+  await check('unsupported: a file page cannot be managed', async function () {
+    const page = Object.assign(await openPage(cdp, FILE_URL), { address: FILE_URL });
+    const manager = await openManager(cdp, 'noAccess', page);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedScheme")'));
+    await closeTarget(cdp, manager);
+    await closeTarget(cdp, page);
+  });
+
+  await check('unsupported: the extension store is not managed', async function () {
+    const address = site('chromewebstore.google.com');
+    const targetId = (await cdp.send('Target.createTarget', { url: address })).result.targetId;
+    await sleep(1500);
+    const manager = await openManager(cdp, 'noAccess', { address: address });
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedStore")'));
+    await closeTarget(cdp, manager);
+    await closeTarget(cdp, { targetId: targetId });
+  });
+
+  await check('without activeTab, tabs or host access the tab address is not readable (design.md)', async function () {
+    const manager = await openManager(cdp, 'noTabAccess', app);
+    const id = await tabIdOf(cdp, app.address);
+    const url = await evaluate(cdp, manager.session, 'chrome.tabs.get(' + id + ').then(t => t.url === undefined ? "undefined" : t.url)');
+    assert.equal(url, 'undefined');
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedNoUrl")'));
+    await closeTarget(cdp, manager);
+  });
+
+  await check('remove access: the confirmation names the other sites that lose access', async function () {
+    const other = Object.assign(await openPage(cdp, site('other.example.test')), { address: site('other.example.test') });
+    const manager = await openManager(cdp, 'shared', other);
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'ready');
+    await evaluate(cdp, manager.session, "document.getElementById('remove-access').click()");
+    await waitFor(cdp, manager.session, visibleText('#remove-confirm'), 'remove confirmation');
+    assert.deepEqual(await evaluate(cdp, manager.session, visibleList('#losing-sites li')), ['app.example.test']);
+    await evaluate(cdp, manager.session, "document.getElementById('remove-no').click()");
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#remove-confirm')), null);
+    await closeTarget(cdp, manager);
+    await closeTarget(cdp, other);
+  });
+
+  await check('sites with access: lists every granted site', async function () {
+    const manager = await openManager(cdp, 'shared', app);
+    await evaluate(cdp, manager.session, "document.getElementById('sites-toggle').click()");
+    await waitFor(cdp, manager.session, visibleText('#sites-list'), 'sites list');
+    assert.deepEqual(await evaluate(cdp, manager.session, visibleList('#sites-list li .site-name')), ['app.example.test', 'example.test', 'other.example.test']);
+    await closeTarget(cdp, manager);
+  });
+
+  await check('no network: the manager page cannot connect anywhere, the web page can (control)', async function () {
+    const manager = await openManager(cdp, 'test', app);
+    requests = [];
+    const blocked = await evaluate(cdp, manager.session, 'fetch(' + JSON.stringify(site('example.test', '/net-probe-manager')) + ').then(() => "connected", e => "blocked")');
+    const control = await evaluate(cdp, app.session, 'fetch(' + JSON.stringify(site('example.test', '/net-probe-page')) + ').then(() => "connected", e => "blocked " + e.message)');
+    assert.equal(blocked, 'blocked');
+    assert.equal(control, 'connected');
+    assert.equal(requests.some(function (r) { return r.includes('net-probe-manager'); }), false, 'server got no request from the manager');
+    assert.equal(requests.some(function (r) { return r.includes('net-probe-page'); }), true, 'server got the control request');
+    await closeTarget(cdp, manager);
+  });
+} catch (error) {
+  console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
+  results.push('FAIL');
+} finally {
+  await stopBrowser();
+  secure.close();
+  rmSync(work, { recursive: true, force: true });
+}
+const passed = results.filter(function (r) { return r === 'PASS'; }).length;
+console.log(passed + '/' + results.length + ' passed');
+if (passed !== results.length) {
+  exitCode = 1;
+}
+process.exit(exitCode);
