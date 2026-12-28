@@ -40,6 +40,11 @@ function makeCopy(name, change) {
   const dir = join(work, name);
   cpSync(SOURCE, dir, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  // Only the "real" copy keeps the keyboard shortcut: the first extension loaded with a
+  // suggested key gets it, so every copy keeping it would open the wrong popup.
+  if (name !== 'real') {
+    delete manifest.commands;
+  }
   change(manifest);
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
   return dir;
@@ -49,7 +54,29 @@ const copies = {
   noAccess: makeCopy('no-access', function (m) { m.permissions = m.permissions.concat(['tabs']); }),
   noTabAccess: makeCopy('no-tab-access', function (m) { m.permissions = m.permissions.filter(function (p) { return p !== 'activeTab'; }); }),
   shared: makeCopy('shared', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*', '*://other.example.test/*']; }),
+  // src exactly as it is: opened through the real toolbar popup with the keyboard shortcut.
+  real: makeCopy('real', function () {}),
+  // Headless Brave ignores --lang, so Indonesian is tested with a copy that has only _locales/id.
+  // For the incognito phase: host permissions plus "tabs" (to find tab ids), allowed in incognito.
+  incognito: makeCopy('incognito', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; m.permissions = m.permissions.concat(['tabs']); }),
+  // For the no-store message: a test-only script runs before popup.js and makes
+  // getAllCookieStores answer [], the answer the browser gives for a tab of a separate browser
+  // context that chrome.tabs.query lists (measured in Brave 159, probe/probe-incognito3.mjs).
+  noStore: makeCopy('no-store', function (m) { m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; }),
+  indonesian: makeCopy('indonesian', function (m) { m.default_locale = 'id'; m.host_permissions = ['*://app.example.test/*', '*://example.test/*']; }),
 };
+
+rmSync(join(copies.indonesian, '_locales', 'en'), { recursive: true, force: true });
+writeFileSync(join(copies.noStore, 'test-no-store.js'), 'chrome.cookies.getAllCookieStores = function () { return Promise.resolve([]); };\n');
+{
+  const page = join(copies.noStore, 'popup.html');
+  const html = readFileSync(page, 'utf8');
+  const tag = '<script type="module" src="popup.js"></script>';
+  if (html.split(tag).length !== 2) {
+    throw new Error('popup.html: the popup.js script tag is not there exactly once');
+  }
+  writeFileSync(page, html.replace(tag, '<script src="test-no-store.js"></script>\n  ' + tag));
+}
 
 // ---- Test web server (HTTPS for every *.test host, one certificate) ----
 // chromewebstore.google.com is mapped to the local server too: the manager must refuse it.
@@ -88,6 +115,12 @@ const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), ce
   requests.push(host + request.url);
   const path = request.url.split('?')[0];
   const headers = { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' };
+  if (path === '/embedded' && host === 'app.example.test') {
+    headers['set-cookie'] = ['crosspart=1; Secure; SameSite=None; Partitioned; Path=/'];
+    response.writeHead(200, headers);
+    response.end('<!doctype html><title>embedded</title>embedded');
+    return;
+  }
   if (path === '/frame') {
     headers['set-cookie'] = ['thirdpart=1; Secure; SameSite=None; Partitioned; Path=/'];
     response.writeHead(200, headers);
@@ -102,6 +135,9 @@ const secure = createSecureServer({ key: readFileSync(join(work, 'key.pem')), ce
   }
   response.writeHead(200, headers);
   let body = '<!doctype html><title>' + host + '</title><body>' + host;
+  if (host === 'third.test') {
+    body += '<iframe src="https://app.example.test:' + PORT + '/embedded"></iframe>';
+  }
   if (host === 'app.example.test') {
     body += '<iframe src="https://third.test:' + PORT + '/frame"></iframe>'
       + (xssSent ? '' : '<script>document.cookie = "xss=" + ' + JSON.stringify(XSS_VALUE) + ' + "; path=/";</script>');
@@ -119,12 +155,12 @@ writeFileSync(join(work, 'file-page.html'), '<!doctype html><title>file</title>'
 let browser = null;
 const sleep = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
 
-async function startBrowser() {
+async function startBrowser(profile, extraArgs, names, incognito) {
   browser = spawn(BROWSER, [
-    '--headless=new', '--user-data-dir=' + join(work, 'profile'), '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+    '--headless=new', '--user-data-dir=' + join(work, profile), '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
     '--no-first-run', '--no-default-browser-check', '--lang=en-US', '--window-size=1280,800',
-    '--host-resolver-rules=MAP *.test 127.0.0.1, MAP chromewebstore.google.com 127.0.0.1', '--ignore-certificate-errors', 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANGUAGE: 'en_US', LANG: 'en_US.UTF-8' }) });
+    '--host-resolver-rules=MAP *.test 127.0.0.1, MAP chromewebstore.google.com 127.0.0.1', '--ignore-certificate-errors',
+  ].concat(extraArgs, ['about:blank']), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANGUAGE: 'en_US', LANG: 'en_US.UTF-8' }) });
   let id = 0;
   let pending = Buffer.alloc(0);
   const waiting = new Map();
@@ -153,8 +189,8 @@ async function startBrowser() {
     throw new Error('browser did not start');
   }
   const ids = {};
-  for (const name of Object.keys(copies)) {
-    const loaded = await send('Extensions.loadUnpacked', { path: copies[name] });
+  for (const name of names) {
+    const loaded = await send('Extensions.loadUnpacked', { path: copies[name], enableInIncognito: incognito });
     if (loaded.error) {
       throw new Error('Extensions.loadUnpacked failed for ' + name + ': ' + loaded.error.message);
     }
@@ -247,7 +283,7 @@ const visibleList = function (selector) {
 
 let exitCode = 0;
 try {
-  const cdp = await startBrowser();
+  const cdp = await startBrowser('profile', [], Object.keys(copies).filter(function (name) { return name !== 'incognito'; }), false);
   console.log('browser: ' + cdp.product);
   helper = await openPage(cdp, 'chrome-extension://' + cdp.ids.noAccess + '/popup.html?tab=0');
   const app = Object.assign(await openPage(cdp, site('app.example.test')), { address: site('app.example.test') });
@@ -278,7 +314,19 @@ try {
   });
 
   await check('unsupported: a browser page cannot be managed', async function () {
-    const page = Object.assign(await openPage(cdp, 'chrome://version/'), { address: 'chrome://version/' });
+    // Edge shows chrome://version/ as edge://version/, so the address is read from the target.
+    const targetId = (await cdp.send('Target.createTarget', { url: 'chrome://version/' })).result.targetId;
+    let address = '';
+    for (let i = 0; i < 100 && address === ''; i++) {
+      const info = (await cdp.send('Target.getTargets')).result.targetInfos.find(function (t) { return t.targetId === targetId; });
+      if (info !== undefined && /^(chrome|edge|brave):\/\/version\/$/.test(info.url) && info.title !== '') {
+        address = info.url;
+      } else {
+        await sleep(50);
+      }
+    }
+    assert.ok(address !== '', 'version page loaded');
+    const page = { targetId: targetId, address: address };
     const manager = await openManager(cdp, 'noAccess', page);
     assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
     assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedScheme")'));
@@ -304,6 +352,15 @@ try {
     assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedStore")'));
     await closeTarget(cdp, manager);
     await closeTarget(cdp, { targetId: targetId });
+  });
+
+  await check('unsupported: a tab that no cookie store lists gets its own message', async function () {
+    const manager = await openManager(cdp, 'noStore', app);
+    assert.equal(await evaluate(cdp, manager.session, 'chrome.cookies.getAllCookieStores().then(s => s.length)'), 0, 'control: the test script is in effect');
+    assert.equal(await evaluate(cdp, manager.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#unsupported-text')), await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("unsupportedNoStore")'));
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('host').textContent"), '');
+    await closeTarget(cdp, manager);
   });
 
   await check('without activeTab, tabs or host access the tab address is not readable (design.md)', async function () {
@@ -354,7 +411,7 @@ try {
   const browserCookies = async function () {
     return (await cdp.send('Storage.getCookies')).result.cookies;
   };
-  for (const host of ['example.test', 'sub.app.example.test', 'other.example.test']) {
+  for (const host of ['example.test', 'sub.app.example.test', 'other.example.test', 'third.test']) {
     const page = await openPage(cdp, site(host));
     await closeTarget(cdp, page);
   }
@@ -364,7 +421,8 @@ try {
       throw new Error('test cookie ' + name + ' was not stored');
     }
   }
-  console.log('note: third-party partitioned cookie ' + (stored.some(function (c) { return c.name === 'thirdpart'; }) ? 'stored' : 'not stored') + ' by this browser; own partitioned cookie ' + (stored.some(function (c) { return c.name === 'selfpart'; }) ? 'stored' : 'not stored'));
+  const crosspartStored = stored.some(function (c) { return c.name === 'crosspart'; });
+  console.log('note: third-party partitioned cookie ' + (stored.some(function (c) { return c.name === 'thirdpart'; }) ? 'stored' : 'not stored') + ' by this browser; own partitioned cookie ' + (stored.some(function (c) { return c.name === 'selfpart'; }) ? 'stored' : 'not stored') + '; cross-site partitioned cookie of the host ' + (crosspartStored ? 'stored' : 'not stored'));
   const selfpartStored = stored.some(function (c) { return c.name === 'selfpart'; });
   const manager = await openManager(cdp, 'test', app);
   await cdp.send('Target.activateTarget', { targetId: manager.targetId });
@@ -387,6 +445,15 @@ try {
       assert.equal(names.includes(name), false, name);
     }
   });
+
+  if (crosspartStored) {
+    await check('list: a cookie of the host partitioned under another site is not shown', async function () {
+      const names = (await evaluate(cdp, manager.session, rowsOf)).map(function (r) { return r.name; });
+      assert.equal(names.includes('crosspart'), false);
+    });
+  } else {
+    notApplicable('list: a cookie of the host partitioned under another site is not shown', 'the browser did not store the cross-site partitioned test cookie');
+  }
 
   await check('list: HttpOnly cookie is shown with its flag', async function () {
     const row = (await evaluate(cdp, manager.session, rowsOf)).find(function (r) { return r.name === 'http_only'; });
@@ -852,6 +919,129 @@ try {
     assert.ok(refused[0].startsWith('__Host-bad: '), refused[0]);
     assert.equal((await findCookie('__Host-bad')).length, 0);
     assert.equal((await findCookie('imp5')).length, 1);
+  });
+
+  // ---- Real popup, language, look, readiness time ----
+  await check('real popup: the shortcut opens the popup, which reads the tab address through activeTab and asks for access', async function () {
+    await cdp.send('Target.activateTarget', { targetId: app.targetId });
+    await waitFor(cdp, app.session, 'location.href === ' + JSON.stringify(app.address) + " && document.visibilityState === 'visible'", 'app page in front');
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type: type, modifiers: 1 | 8, key: 'C', code: 'KeyC', windowsVirtualKeyCode: 67, nativeVirtualKeyCode: 67 }, app.session);
+    }
+    const popupUrl = 'chrome-extension://' + cdp.ids.real + '/popup.html';
+    let target = null;
+    for (let i = 0; i < 60 && target === null; i++) {
+      target = (await cdp.send('Target.getTargets')).result.targetInfos.find(function (t) { return t.url === popupUrl; }) || null;
+      if (target === null) {
+        await sleep(100);
+      }
+    }
+    if (target === null) {
+      console.log('note: targets after the shortcut: ' + JSON.stringify((await cdp.send('Target.getTargets')).result.targetInfos.map(function (t) { return t.type + ' ' + t.url; })));
+    }
+    assert.ok(target !== null, 'popup target opened');
+    const session = (await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true })).result.sessionId;
+    await waitFor(cdp, session, "document.body && document.body.dataset.state && document.body.dataset.state !== 'loading'", 'popup state');
+    assert.equal(await evaluate(cdp, session, 'document.body.dataset.state'), 'no-access');
+    assert.equal(await evaluate(cdp, session, "document.getElementById('host').textContent"), 'app.example.test');
+    assert.deepEqual(await evaluate(cdp, session, visibleList('#grant-domains li')), ['app.example.test', 'example.test']);
+    await cdp.send('Target.closeTarget', { targetId: target.targetId });
+  });
+
+  await check('language: Indonesian texts come from _locales/id', async function () {
+    const page = await openManager(cdp, 'indonesian', app);
+    assert.equal(await evaluate(cdp, page.session, 'document.documentElement.lang'), 'id');
+    assert.equal(await evaluate(cdp, page.session, "document.getElementById('add').textContent"), 'Tambah');
+    assert.equal(await evaluate(cdp, page.session, "document.getElementById('search').placeholder"), 'Cari nama, value, domain, atau path');
+    await closeTarget(cdp, page);
+  });
+
+  const lowContrast = "(() => { const lum = c => { const v = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }; const bg = el => { while (el) { const c = getComputedStyle(el).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; el = el.parentElement; } return 'rgb(255, 255, 255)'; }; const low = []; for (const el of document.querySelectorAll('body *')) { if (el.getClientRects().length === 0 || !Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim() !== '')) continue; const style = getComputedStyle(el); const a = lum(style.color), b = lum(bg(el)); let ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); if (el.closest('button:disabled')) continue; if (ratio < 4.5) low.push(el.tagName + '#' + el.id + '.' + el.className + ' ' + ratio.toFixed(2)); } return low; })()";
+  await check('look: every visible text has contrast 4.5:1 or more (no access, list, editor, import preview)', async function () {
+    const noAccess = await openManager(cdp, 'noAccess', app);
+    assert.deepEqual(await evaluate(cdp, noAccess.session, lowContrast), [], 'no access');
+    await closeTarget(cdp, noAccess);
+    await evaluate(cdp, manager.session, 'document.getElementById("import-close").click()');
+    await selectRow('xss');
+    await evaluate(cdp, manager.session, "document.getElementById('copy-value').click()");
+    await waitFor(cdp, manager.session, visibleText('#status'), 'status');
+    assert.deepEqual(await evaluate(cdp, manager.session, lowContrast), [], 'list');
+    await openEditor('deep');
+    assert.deepEqual(await evaluate(cdp, manager.session, lowContrast), [], 'editor');
+    await evaluate(cdp, manager.session, "document.getElementById('f-cancel').click()");
+    await openImport();
+    await setField('import-text', importJson);
+    await preview();
+    assert.deepEqual(await evaluate(cdp, manager.session, lowContrast), [], 'import preview');
+    await evaluate(cdp, manager.session, 'document.getElementById("import-close").click()');
+  });
+
+  await check('readiness time with 30 and 150 cookies on the site (reported)', async function () {
+    for (const total of [30, 150]) {
+      await evaluate(cdp, app.session, '(() => { const have = document.cookie.split("; ").length; for (let i = 0; i < ' + total + ' + 5 - have; i++) document.cookie = "bulk" + Date.now() + "_" + i + "=1; path=/"; })()');
+      const rows = await evaluate(cdp, manager.session, "(async () => (await chrome.cookies.getAll({ domain: 'example.test' })).length)()");
+      const page = await openManager(cdp, 'test', app);
+      await waitFor(cdp, page.session, "document.body.dataset.readyMs !== undefined", 'ready time');
+      const ms = await evaluate(cdp, page.session, 'Number(document.body.dataset.readyMs)');
+      const shown = await evaluate(cdp, page.session, "document.querySelectorAll('#rows tr').length");
+      console.log('note: readiness ' + ms + ' ms after the page started, ' + shown + ' cookies shown (' + rows + ' in the browser for example.test before)');
+      assert.ok(shown >= total, 'at least ' + total + ' rows, got ' + shown);
+      await closeTarget(cdp, page);
+    }
+  });
+
+  // ---- Incognito: a second browser started with --incognito (its first tab is a real
+  // incognito tab; tabs made later over CDP are normal tabs) ----
+  await stopBrowser();
+  // Microsoft Edge names its private mode InPrivate and starts it with --inprivate; it ignores
+  // --incognito (measured in Edge 159: the first tab was not private).
+  const privateFlag = BROWSER.includes('Microsoft Edge') ? '--inprivate' : '--incognito';
+  const otr = await startBrowser('profile-incognito', [privateFlag], ['incognito'], true);
+  const firstTab = (await otr.send('Target.getTargets')).result.targetInfos.find(function (t) { return t.type === 'page' && t.url === 'about:blank'; });
+  const privateSession = (await otr.send('Target.attachToTarget', { targetId: firstTab.targetId, flatten: true })).result.sessionId;
+  const privateAddress = site('app.example.test', '/plain?private');
+  await otr.send('Page.navigate', { url: privateAddress }, privateSession);
+  await waitFor(otr, privateSession, 'location.href === ' + JSON.stringify(privateAddress) + " && document.readyState === 'complete'", 'private page');
+  await evaluate(otr, privateSession, "document.cookie = 'privateonly=1; path=/'");
+  const normalAddress = site('app.example.test', '/plain?normal');
+  const normal = await openPage(otr, normalAddress);
+  await evaluate(otr, normal.session, "document.cookie = 'normalonly=1; path=/'");
+  helper = await openPage(otr, 'chrome-extension://' + otr.ids.incognito + '/popup.html?tab=0');
+  const rowNames = "Array.from(document.querySelectorAll('#rows .name')).map(n => n.textContent)";
+
+  await check('incognito: the manager of an incognito tab shows only the incognito cookies', async function () {
+    assert.equal(await evaluate(otr, helper.session, '(async () => (await chrome.tabs.query({})).find(t => t.url === ' + JSON.stringify(privateAddress) + ').incognito)()'), true, 'control: the first tab is incognito');
+    const page = await openManager(otr, 'incognito', { address: privateAddress });
+    await waitFor(otr, page.session, "document.querySelectorAll('#rows tr').length > 0", 'rows');
+    const names = await evaluate(otr, page.session, rowNames);
+    assert.ok(names.includes('privateonly'), names.join(','));
+    assert.equal(names.includes('normalonly'), false);
+    await closeTarget(otr, page);
+  });
+
+  await check('incognito: the manager of a normal tab shows no incognito cookie', async function () {
+    const page = await openManager(otr, 'incognito', { address: normalAddress });
+    await waitFor(otr, page.session, "document.querySelectorAll('#rows tr').length > 0", 'rows');
+    const names = await evaluate(otr, page.session, rowNames);
+    assert.ok(names.includes('normalonly'), names.join(','));
+    assert.equal(names.includes('privateonly'), false);
+    await closeTarget(otr, page);
+  });
+
+  // Measured in Brave 159: a tab of a separate browser context (Target.createBrowserContext) is
+  // not visible to the extension at all: chrome.tabs.get rejects its id ("No tab with id").
+  await check('a tab the extension cannot see gets the message that its address cannot be read', async function () {
+    const context = (await otr.send('Target.createBrowserContext', {})).result.browserContextId;
+    const address = site('app.example.test', '/plain?context');
+    await otr.send('Target.createTarget', { url: address, browserContextId: context });
+    await sleep(1000);
+    const page = await openManager(otr, 'incognito', { address: address });
+    const contextId = await tabIdOf(otr, address);
+    assert.match(await evaluate(otr, page.session, 'chrome.tabs.get(' + contextId + ').then(() => "visible", e => "ERR " + e.message)'), /^ERR No tab with id/, 'control: the tab is not visible to the extension');
+    assert.equal(await evaluate(otr, page.session, 'document.body.dataset.state'), 'unsupported');
+    assert.equal(await evaluate(otr, page.session, visibleText('#unsupported-text')), await evaluate(otr, page.session, 'chrome.i18n.getMessage("unsupportedNoUrl")'));
+    assert.equal(await evaluate(otr, page.session, "document.getElementById('host').textContent"), '');
+    await closeTarget(otr, page);
   });
 } catch (error) {
   console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
