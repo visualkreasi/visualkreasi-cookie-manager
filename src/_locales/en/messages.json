@@ -377,5 +377,9 @@
   },
   "reasonInvalidPartition": {
     "message": "the partition is not this site"
+  },
+  "textLanguage": {
+    "message": "en",
+    "description": "Language code of these texts, for the lang attribute of the page. Not shown."
   }
 }

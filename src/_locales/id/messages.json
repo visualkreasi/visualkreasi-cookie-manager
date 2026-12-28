@@ -375,5 +375,9 @@
   },
   "reasonInvalidPartition": {
     "message": "partition-nya bukan situs ini"
+  },
+  "textLanguage": {
+    "message": "id",
+    "description": "Language code of these texts, for the lang attribute of the page. Not shown."
   }
 }

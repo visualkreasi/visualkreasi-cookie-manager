@@ -60,7 +60,9 @@ function applyTexts() {
   for (const node of document.querySelectorAll('[data-i18n-label]')) {
     node.setAttribute('aria-label', chrome.i18n.getMessage(node.dataset.i18nLabel));
   }
-  document.documentElement.lang = chrome.i18n.getMessage('@@ui_locale').replace('_', '-');
+  // The language of the texts the browser picked (it can differ from the browser's own UI
+  // language when the extension has no texts for that language).
+  document.documentElement.lang = chrome.i18n.getMessage('textLanguage');
   document.documentElement.dir = chrome.i18n.getMessage('@@bidi_dir');
 }
 
