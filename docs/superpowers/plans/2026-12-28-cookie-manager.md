@@ -14,7 +14,7 @@
 
 - Repository `~/Projects/visualkreasi/github/visualkreasi-cookie-manager`, branch `tian/feat/20261228-cookie-manager`, remote `git@github.com:visualkreasi/visualkreasi-cookie-manager.git`. Push only after Tian says so; push `main` first (an empty repo makes the first pushed branch the default).
 - Commits: small (a few files), Bahasa Indonesia conventional commits (`feat: ...`, `test(e2e): ...`, `docs: ...`), author from git config, no attribution trailers of any kind. Stage paths explicitly, never `git add -A`.
-- Names of files, functions, variables, keys: English. The forbidden-word list of the global rules (`~/.claude/CLAUDE.md`, "Nama berkas & jejak kerja") applies to every file, test cookie name and commit.
+- Names of files, functions, variables, keys: English. The forbidden-word list of Tian's global rules ("Nama berkas & jejak kerja") applies to every file, test cookie name and commit.
 - Manifest: `"permissions": ["cookies", "activeTab"]`, `"optional_host_permissions": ["http://*/*", "https://*/*"]`, no `host_permissions`, no background, `"minimum_chrome_version"` decided in Task 3 from the official API reference, source cited in design.md.
 - CSP `extension_pages`: `script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'`.
 - No `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `fetch(`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `chrome.storage` in `src/` (enforced by `test/source-rules.test.js`).
