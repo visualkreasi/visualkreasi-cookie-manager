@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title data-i18n="extTitle"></title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body data-state="loading">
+  <header class="top">
+    <img class="mark" src="images/mark.svg" alt="" width="28" height="28">
+    <div class="titles">
+      <h1 data-i18n="extTitle"></h1>
+      <p id="host" class="host"></p>
+    </div>
+    <button id="sites-toggle" class="link" type="button" data-i18n="sitesToggle"></button>
+  </header>
+
+  <section id="sites" class="panel" hidden>
+    <h2 data-i18n="sitesTitle"></h2>
+    <ul id="sites-list" class="sites-list"></ul>
+    <p id="sites-empty" class="muted" data-i18n="sitesEmpty" hidden></p>
+    <button id="sites-close" type="button" data-i18n="close"></button>
+  </section>
+
+  <main>
+    <section id="view-unsupported" class="panel" hidden>
+      <p id="unsupported-text"></p>
+    </section>
+
+    <section id="view-no-access" class="panel" hidden>
+      <h2 data-i18n="noAccessTitle"></h2>
+      <p data-i18n="noAccessText"></p>
+      <ul id="grant-domains" class="domains"></ul>
+      <button id="grant" class="primary" type="button" data-i18n="grantButton"></button>
+      <p id="grant-refused" class="error" role="alert" hidden data-i18n="grantRefused"></p>
+    </section>
+
+    <section id="view-host-changed" class="panel" hidden>
+      <p data-i18n="hostChanged"></p>
+    </section>
+
+    <section id="view-ready" hidden>
+      <div id="remove-confirm" class="panel confirm" hidden>
+        <p data-i18n="removeConfirmText"></p>
+        <ul id="removing-domains" class="domains"></ul>
+        <p id="losing-text" data-i18n="removeAlsoText" hidden></p>
+        <ul id="losing-sites" class="domains"></ul>
+        <p id="remove-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="remove-yes" class="danger" type="button" data-i18n="removeYes"></button>
+          <button id="remove-no" type="button" data-i18n="cancel"></button>
+        </div>
+      </div>
+      <footer class="bottom">
+        <button id="remove-access" class="link danger" type="button" data-i18n="removeAccess"></button>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

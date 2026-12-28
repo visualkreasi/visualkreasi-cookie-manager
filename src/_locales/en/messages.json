@@ -1,0 +1,82 @@
+{
+  "extName": {
+    "message": "Visual Kreasi Cookie Manager: private, no tracking"
+  },
+  "extShortName": {
+    "message": "Cookie Manager"
+  },
+  "extTitle": {
+    "message": "Visual Kreasi Cookie Manager",
+    "description": "Product name shown in the popup header."
+  },
+  "extDescription": {
+    "message": "View, edit, import and export the cookies of the site you are on. Access only to sites you allow. No network, no tracking."
+  },
+  "actionTitle": {
+    "message": "Manage the cookies of this site (Visual Kreasi Cookie Manager)",
+    "description": "Tooltip of the toolbar icon."
+  },
+  "unsupportedScheme": {
+    "message": "Cookies of this page can't be managed. Only web pages (http and https) have cookies this extension can show."
+  },
+  "unsupportedStore": {
+    "message": "This is a browser extension store. Cookie Manager does not manage the cookies of extension stores."
+  },
+  "unsupportedNoUrl": {
+    "message": "The address of this tab can't be read. Open Cookie Manager again from the toolbar while this tab is in front."
+  },
+  "noAccessTitle": {
+    "message": "Allow access to this site"
+  },
+  "noAccessText": {
+    "message": "Cookie Manager can read and change cookies only on sites you allow. Allowing gives access to the cookies of these domains:"
+  },
+  "grantButton": {
+    "message": "Allow access"
+  },
+  "grantRefused": {
+    "message": "Access was not allowed."
+  },
+  "hostChanged": {
+    "message": "The tab went to another site. Nothing was changed. The cookies of the new site are shown now."
+  },
+  "removeAccess": {
+    "message": "Remove access to this site"
+  },
+  "removeConfirmText": {
+    "message": "Remove access to the cookies of these domains?"
+  },
+  "removeAlsoText": {
+    "message": "These sites share a domain with this site and lose access too:"
+  },
+  "removeYes": {
+    "message": "Remove access"
+  },
+  "removeFailed": {
+    "message": "Access could not be removed: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1",
+        "example": "Error"
+      }
+    }
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "sitesToggle": {
+    "message": "Sites with access"
+  },
+  "sitesTitle": {
+    "message": "Sites with access"
+  },
+  "sitesEmpty": {
+    "message": "No site has access."
+  },
+  "siteRemove": {
+    "message": "Remove"
+  }
+}

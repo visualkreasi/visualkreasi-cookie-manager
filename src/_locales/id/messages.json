@@ -1,0 +1,80 @@
+{
+  "extName": {
+    "message": "Visual Kreasi Cookie Manager: privat, tanpa pelacakan"
+  },
+  "extShortName": {
+    "message": "Cookie Manager"
+  },
+  "extTitle": {
+    "message": "Visual Kreasi Cookie Manager"
+  },
+  "extDescription": {
+    "message": "Lihat, edit, import, dan export cookie situs yang dibuka. Akses hanya ke situs yang Anda izinkan. Tanpa jaringan, tanpa pelacakan."
+  },
+  "actionTitle": {
+    "message": "Kelola cookie situs ini (Visual Kreasi Cookie Manager)"
+  },
+  "unsupportedScheme": {
+    "message": "Cookie halaman ini tidak bisa dikelola. Hanya halaman web (http dan https) yang punya cookie yang bisa ditampilkan extension ini."
+  },
+  "unsupportedStore": {
+    "message": "Ini store extension browser. Cookie Manager tidak mengelola cookie store extension."
+  },
+  "unsupportedNoUrl": {
+    "message": "Alamat tab ini tidak bisa dibaca. Buka lagi Cookie Manager dari toolbar saat tab ini di depan."
+  },
+  "noAccessTitle": {
+    "message": "Izinkan akses ke situs ini"
+  },
+  "noAccessText": {
+    "message": "Cookie Manager hanya bisa membaca dan mengubah cookie di situs yang Anda izinkan. Izin ini memberi akses ke cookie domain berikut:"
+  },
+  "grantButton": {
+    "message": "Izinkan akses"
+  },
+  "grantRefused": {
+    "message": "Akses tidak diizinkan."
+  },
+  "hostChanged": {
+    "message": "Tab pindah ke situs lain. Tidak ada yang diubah. Sekarang yang tampil cookie situs baru."
+  },
+  "removeAccess": {
+    "message": "Cabut akses ke situs ini"
+  },
+  "removeConfirmText": {
+    "message": "Cabut akses ke cookie domain berikut?"
+  },
+  "removeAlsoText": {
+    "message": "Situs berikut berbagi domain dengan situs ini dan ikut kehilangan akses:"
+  },
+  "removeYes": {
+    "message": "Cabut akses"
+  },
+  "removeFailed": {
+    "message": "Akses tidak bisa dicabut: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1",
+        "example": "Error"
+      }
+    }
+  },
+  "cancel": {
+    "message": "Batal"
+  },
+  "close": {
+    "message": "Tutup"
+  },
+  "sitesToggle": {
+    "message": "Situs dengan akses"
+  },
+  "sitesTitle": {
+    "message": "Situs dengan akses"
+  },
+  "sitesEmpty": {
+    "message": "Belum ada situs yang punya akses."
+  },
+  "siteRemove": {
+    "message": "Cabut"
+  }
+}
