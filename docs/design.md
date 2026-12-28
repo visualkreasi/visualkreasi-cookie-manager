@@ -46,6 +46,18 @@ Chrome 159, 2026-12-28):
    host-only cookies of `example.test`, which are not sent to `app.example.test`.
 4. A partitioned (CHIPS) cookie set by a third-party frame is stored by Chrome and readable only
    with a permission for the frame's host and `partitionKey`; Brave headless did not store it.
+   `getAll` with `partitionKey: {}` returns the cookies of every partition and the unpartitioned
+   ones (Chrome 159; the reference does not describe an empty `partitionKey`).
+5. With `<all_urls>`, cookies of `chromewebstore.google.com` are refused in Brave, Chrome and Edge
+   159 (`set` fails with "No host permissions", `getAll` returns an empty list without an error);
+   `microsoftedge.microsoft.com` is refused the same way in Edge 159 and allowed in Brave and
+   Chrome 159. Probe: `probe/probe-store.mjs`.
+6. With `optional_host_permissions: ["http://*/*", "https://*/*"]`, `permissions.request` for
+   `*://host/*` is rejected ("Only permissions specified in the manifest may be requested"); with
+   `["*://*/*"]` it is accepted (Brave and Chrome 159, `probe/probe-opt.mjs`, also caught by
+   `test/e2e.mjs`).
+7. Without `activeTab`, `tabs` or a host permission, `tabs.get(id).url` is `undefined`
+   (`test/e2e.mjs`), so the popup needs `activeTab` to know the site before access is granted.
 
 ## Approaches considered
 
@@ -86,12 +98,17 @@ Approach chosen by me; Tian said "do it yourself".
 
 ### Access
 
-- Manifest: `permissions: ["cookies"]`, `optional_host_permissions: ["http://*/*",
-  "https://*/*"]`. No `host_permissions`, no `activeTab`, no `scripting`, no `storage`, no
-  `tabs` (the popup reads the active tab's URL only for sites it has access to, and the URL is
-  needed before access exists: the builder measures whether `tabs.query` returns `url` without
-  `tabs`; if not, `activeTab` is added, because it grants the current tab's URL on click with no
-  install warning, and the reason is written here).
+- Manifest: `permissions: ["cookies", "activeTab"]`, `optional_host_permissions: ["*://*/*"]`
+  (fact 6). No `host_permissions`, no `scripting`, no `storage`, no `tabs`. `activeTab` is there
+  because the popup must read the tab's address before access exists (fact 7); the click on the
+  icon or the shortcut grants it for that tab only.
+- `minimum_chrome_version` 130: `partitionKey.hasCrossSiteAncestor` is "Chrome 130+" and
+  `partitionKey` "Chrome 119+" in the official reference
+  (https://developer.chrome.com/docs/extensions/reference/api/cookies, read 2026-12-28). The
+  reference gives no version for `optional_host_permissions`.
+- The extension stores `chromewebstore.google.com` and `microsoftedge.microsoft.com` show
+  "Cookie Manager does not manage the cookies of extension stores" in every browser (fact 5):
+  without this rule the list would be empty as if the store had no cookies.
 - No access for the site: the popup shows the host, the exact domains that would be granted
   (host plus parent domains down to the registrable domain, e.g. `app.example.com`,
   `example.com`) and a "Grant access" button. The button calls `permissions.request` with
