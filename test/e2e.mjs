@@ -744,6 +744,115 @@ try {
       assert.ok(status.includes(await evaluate(cdp, manager.session, 'chrome.i18n.getMessage("exportPartitionedLeftOut", ["1"])')), status);
     }
   });
+
+  // ---- Import ----
+  const FUTURE = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+  const importJson = JSON.stringify([
+    { name: 'imp1', value: 'a', domain: 'app.example.test', path: '/', secure: true, httpOnly: false, sameSite: 'lax', session: true },
+    { name: 'imp2', value: 'b', domain: '.example.test', path: '/', secure: true, httpOnly: true, sameSite: 'strict', session: false, expirationDate: FUTURE },
+    { name: 'appdomain', value: 'replaced', domain: '.app.example.test', path: '/', secure: false, httpOnly: false, sameSite: 'unspecified', session: true },
+    { name: 'evil', value: 'x', domain: 'evil.com', path: '/', session: true },
+    { name: 'old', value: 'x', domain: 'app.example.test', path: '/', session: false, expirationDate: 1000000000 },
+  ]);
+  const openImport = async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('import').click()");
+    await waitFor(cdp, manager.session, visibleText('#import-panel'), 'import panel');
+  };
+  const message = function (key, substitutions) {
+    return evaluate(cdp, manager.session, 'chrome.i18n.getMessage(' + JSON.stringify(key) + ', ' + JSON.stringify(substitutions || []) + ')');
+  };
+  const preview = async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('import-check').click()");
+    await waitFor(cdp, manager.session, visibleText('#import-summary') + ' || ' + visibleText('#import-error'), 'preview');
+    return { summary: await evaluate(cdp, manager.session, visibleText('#import-summary')), error: await evaluate(cdp, manager.session, visibleText('#import-error')), skipped: await evaluate(cdp, manager.session, visibleList('#import-skipped li')) };
+  };
+  const setFile = async function (path) {
+    const documentNode = (await cdp.send('DOM.getDocument', {}, manager.session)).result.root.nodeId;
+    const input = (await cdp.send('DOM.querySelector', { nodeId: documentNode, selector: '#import-file' }, manager.session)).result.nodeId;
+    const reply = await cdp.send('DOM.setFileInputFiles', { nodeId: input, files: [path] }, manager.session);
+    if (reply.error) {
+      throw new Error(reply.error.message);
+    }
+  };
+
+  await check('import: pasted JSON preview counts what is written, replaced and skipped, nothing written yet', async function () {
+    await evaluate(cdp, manager.session, clear);
+    const before = await snapshot();
+    await openImport();
+    await setField('import-text', importJson);
+    const result = await preview();
+    assert.equal(result.summary, await message('importSummary', ['3', '1', '2']));
+    assert.deepEqual(result.skipped, [await message('importSkippedEntry', ['4', await message('reasonForeignDomain')]), await message('importSkippedEntry', ['5', await message('reasonExpired')])]);
+    assert.deepEqual(await snapshot(), before);
+  });
+
+  await check('import: Import writes the valid cookies', async function () {
+    await evaluate(cdp, manager.session, "document.getElementById('import-run').click()");
+    await waitFor(cdp, manager.session, visibleText('#import-result'), 'import result');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#import-result')), await message('importDone', ['3', '0']));
+    assert.equal((await findCookie('imp1', 'app.example.test', '/')).length, 1);
+    const imp2 = await findCookie('imp2', '.example.test', '/');
+    assert.equal(imp2.length, 1);
+    assert.equal(imp2[0].httpOnly, true);
+    assert.equal(Math.round(imp2[0].expires), FUTURE);
+    assert.equal((await findCookie('appdomain', '.app.example.test', '/'))[0].value, 'replaced');
+    assert.equal((await findCookie('evil')).length, 0);
+    assert.equal((await findCookie('old')).length, 0);
+    await waitFor(cdp, manager.session, '!!' + rowExpression('imp1'), 'imp1 row', 20);
+  });
+
+  await check('import: a cookies.txt file with BOM and CRLF gives the same preview as the clean text', async function () {
+    const clean = '# Netscape HTTP Cookie File\n'
+      + 'app.example.test\tFALSE\t/\tTRUE\t0\timp3\tc\n'
+      + '.example.test\tTRUE\t/\tFALSE\t' + FUTURE + '\timp4\td\n'
+      + 'evil.com\tFALSE\t/\tFALSE\t0\tbad\tv\n';
+    await openImport();
+    await setField('import-text', clean);
+    const pasted = await preview();
+    const path = join(work, 'cookies-crlf.txt');
+    writeFileSync(path, '\uFEFF' + clean.split('\n').join('\r\n'));
+    await openImport();
+    await setFile(path);
+    await waitFor(cdp, manager.session, visibleText('#import-summary') + ' || ' + visibleText('#import-error'), 'file preview');
+    const fromFile = { summary: await evaluate(cdp, manager.session, visibleText('#import-summary')), skipped: await evaluate(cdp, manager.session, visibleList('#import-skipped li')) };
+    assert.equal(fromFile.summary, pasted.summary);
+    assert.equal(fromFile.summary, await message('importSummary', ['2', '0', '1']));
+    assert.equal(fromFile.skipped.length, 1);
+    await evaluate(cdp, manager.session, "document.getElementById('import-run').click()");
+    await waitFor(cdp, manager.session, visibleText('#import-result'), 'import result');
+    assert.equal((await findCookie('imp3')).length, 1);
+    assert.equal((await findCookie('imp4', '.example.test', '/')).length, 1);
+  });
+
+  await check('import: a file over 1 MB is refused, nothing written', async function () {
+    const before = await snapshot();
+    const path = join(work, 'big.json');
+    writeFileSync(path, '[' + ' '.repeat(1048576) + ']');
+    await openImport();
+    await setFile(path);
+    await waitFor(cdp, manager.session, visibleText('#import-error'), 'error');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#import-error')), await message('importTooLarge'));
+    assert.equal(await evaluate(cdp, manager.session, "document.getElementById('import-run').disabled || document.getElementById('import-run').hidden"), true);
+    assert.deepEqual(await snapshot(), before);
+  });
+
+  await check('import: an entry the browser refuses is reported, the others are written', async function () {
+    await openImport();
+    await setField('import-text', JSON.stringify([
+      { name: '__Host-bad', value: '1', domain: '.example.test', path: '/', secure: true, session: true },
+      { name: 'imp5', value: 'e', domain: 'app.example.test', path: '/', session: true },
+    ]));
+    const result = await preview();
+    assert.equal(result.summary, await message('importSummary', ['2', '0', '0']));
+    await evaluate(cdp, manager.session, "document.getElementById('import-run').click()");
+    await waitFor(cdp, manager.session, visibleText('#import-result'), 'import result');
+    assert.equal(await evaluate(cdp, manager.session, visibleText('#import-result')), await message('importDone', ['1', '1']));
+    const refused = await evaluate(cdp, manager.session, visibleList('#import-refused li'));
+    assert.equal(refused.length, 1);
+    assert.ok(refused[0].startsWith('__Host-bad: '), refused[0]);
+    assert.equal((await findCookie('__Host-bad')).length, 0);
+    assert.equal((await findCookie('imp5')).length, 1);
+  });
 } catch (error) {
   console.log('FAIL setup: ' + (error && error.stack ? error.stack : error));
   results.push('FAIL');
