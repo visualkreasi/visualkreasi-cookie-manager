@@ -112,6 +112,9 @@
       }
     }
   },
+  "countAllOne": {
+    "message": "1 cookie"
+  },
   "countShown": {
     "message": "$SHOWN$ dari $TOTAL$ cookie",
     "placeholders": {
@@ -120,6 +123,14 @@
       },
       "total": {
         "content": "$2"
+      }
+    }
+  },
+  "countShownOne": {
+    "message": "$SHOWN$ dari 1 cookie",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
       }
     }
   },
@@ -210,6 +221,9 @@
       }
     }
   },
+  "deleteConfirmOne": {
+    "message": "Hapus cookie yang dipilih?"
+  },
   "deleteFailed": {
     "message": "$COUNT$ cookie tidak bisa dihapus: $MESSAGE$",
     "placeholders": {
@@ -218,6 +232,14 @@
       },
       "message": {
         "content": "$2"
+      }
+    }
+  },
+  "deleteFailedOne": {
+    "message": "1 cookie tidak bisa dihapus: $MESSAGE$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
       }
     }
   },
@@ -247,6 +269,9 @@
       }
     }
   },
+  "copiedCookiesOne": {
+    "message": "1 cookie sudah di-copy."
+  },
   "copiedHeader": {
     "message": "Header Cookie untuk $URL$ sudah di-copy.",
     "placeholders": {
@@ -274,6 +299,9 @@
       }
     }
   },
+  "exportPartitionedLeftOutOne": {
+    "message": "1 cookie partitioned tidak ada di cookies.txt (format itu tidak bisa menyimpan partition); pakai JSON untuk cookie itu."
+  },
   "importOpen": {
     "message": "Import…"
   },
@@ -296,7 +324,7 @@
     "message": "Import"
   },
   "importSummary": {
-    "message": "$WRITE$ cookie akan ditambah atau diubah ($REPLACE$ mengganti cookie yang sudah ada), $SKIP$ dilewati.",
+    "message": "Akan ditambah atau diubah: $WRITE$ (mengganti cookie yang sudah ada: $REPLACE$). Dilewati: $SKIP$.",
     "placeholders": {
       "write": {
         "content": "$1"
@@ -321,7 +349,7 @@
     }
   },
   "importDone": {
-    "message": "$WRITTEN$ cookie ditulis, $REFUSED$ ditolak browser.",
+    "message": "Ditulis: $WRITTEN$. Ditolak browser: $REFUSED$.",
     "placeholders": {
       "written": {
         "content": "$1"

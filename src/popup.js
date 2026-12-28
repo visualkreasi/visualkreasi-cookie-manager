@@ -261,8 +261,8 @@ function renderList() {
   selectAll.checked = shown.length > 0 && shownSelected === shown.length;
   selectAll.indeterminate = shownSelected > 0 && shownSelected < shown.length;
   let count = shown.length === state.cookies.length
-    ? chrome.i18n.getMessage('countAll', [String(state.cookies.length)])
-    : chrome.i18n.getMessage('countShown', [String(shown.length), String(state.cookies.length)]);
+    ? (state.cookies.length === 1 ? chrome.i18n.getMessage('countAllOne') : chrome.i18n.getMessage('countAll', [String(state.cookies.length)]))
+    : (state.cookies.length === 1 ? chrome.i18n.getMessage('countShownOne', [String(shown.length)]) : chrome.i18n.getMessage('countShown', [String(shown.length), String(state.cookies.length)]));
   if (state.selected.size > 0) {
     count += ' · ' + chrome.i18n.getMessage('countSelected', [String(state.selected.size)]);
   }
@@ -478,7 +478,7 @@ function showDeleteConfirm() {
     return;
   }
   closePanels();
-  element('delete-text').textContent = chrome.i18n.getMessage('deleteConfirm', [String(count)]);
+  element('delete-text').textContent = count === 1 ? chrome.i18n.getMessage('deleteConfirmOne') : chrome.i18n.getMessage('deleteConfirm', [String(count)]);
   element('delete-error').hidden = true;
   element('delete-yes').disabled = false;
   element('delete-confirm').hidden = false;
@@ -494,7 +494,9 @@ async function confirmDelete() {
   const result = await removeCookies(tab, selectedCookies());
   await loadCookies();
   if (result.failed.length > 0) {
-    element('delete-error').textContent = chrome.i18n.getMessage('deleteFailed', [String(result.failed.length), result.failed[0].error]);
+    element('delete-error').textContent = result.failed.length === 1
+      ? chrome.i18n.getMessage('deleteFailedOne', [result.failed[0].error])
+      : chrome.i18n.getMessage('deleteFailed', [String(result.failed.length), result.failed[0].error]);
     element('delete-error').hidden = false;
     element('delete-yes').disabled = false;
     return;
@@ -723,14 +725,15 @@ element('copy-value').addEventListener('click', function () {
 });
 element('copy-json').addEventListener('click', function () {
   const chosen = chosenCookies();
-  copyText(toJson(chosen), chrome.i18n.getMessage('copiedCookies', [String(chosen.length)]));
+  copyText(toJson(chosen), chosen.length === 1 ? chrome.i18n.getMessage('copiedCookiesOne') : chrome.i18n.getMessage('copiedCookies', [String(chosen.length)]));
 });
 element('copy-txt').addEventListener('click', function () {
   const chosen = chosenCookies();
   const result = toNetscape(chosen);
-  let done = chrome.i18n.getMessage('copiedCookies', [String(chosen.length - result.excludedPartitioned)]);
+  const copied = chosen.length - result.excludedPartitioned;
+  let done = copied === 1 ? chrome.i18n.getMessage('copiedCookiesOne') : chrome.i18n.getMessage('copiedCookies', [String(copied)]);
   if (result.excludedPartitioned > 0) {
-    done += ' ' + chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]);
+    done += ' ' + (result.excludedPartitioned === 1 ? chrome.i18n.getMessage('exportPartitionedLeftOutOne') : chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]));
   }
   copyText(result.text, done);
 });
@@ -756,7 +759,7 @@ element('export-txt').addEventListener('click', function () {
   download(result.text, exportFileName(state.tab.host, new Date(), 'txt'), 'text/plain');
   let message = chrome.i18n.getMessage('exportWarning');
   if (result.excludedPartitioned > 0) {
-    message += ' ' + chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]);
+    message += ' ' + (result.excludedPartitioned === 1 ? chrome.i18n.getMessage('exportPartitionedLeftOutOne') : chrome.i18n.getMessage('exportPartitionedLeftOut', [String(result.excludedPartitioned)]));
   }
   showStatus(message);
 });

@@ -39,3 +39,28 @@ test('src has no HTML injection, code from strings, network or storage calls', f
   }
   assert.deepEqual(found, []);
 });
+
+// chrome.i18n has no plural forms. An English message with a count followed by "cookies" reads
+// wrong for 1 ("1 cookies copied."), so each such message has a "...One" message that the popup
+// uses when the count is 1. Messages with several counts use labels instead ("Skipped: 1").
+const COUNTED = ['countAll', 'countShown', 'deleteConfirm', 'deleteFailed', 'copiedCookies', 'exportPartitionedLeftOut'];
+
+test('a count followed by "cookies" only in messages that have a "...One" message', function () {
+  const en = JSON.parse(readFileSync('src/_locales/en/messages.json', 'utf8'));
+  const plural = Object.keys(en).filter(function (key) { return /\$[A-Z]+\$ (\w+ )?cookies/.test(en[key].message); });
+  assert.deepEqual(plural.sort(), COUNTED.slice().sort());
+});
+
+test('every "...One" message exists in both languages, has no plural, and is used by the popup', function () {
+  const popup = readFileSync('src/popup.js', 'utf8');
+  for (const language of ['en', 'id']) {
+    const messages = JSON.parse(readFileSync('src/_locales/' + language + '/messages.json', 'utf8'));
+    for (const key of COUNTED) {
+      assert.ok(messages[key + 'One'] !== undefined, language + ' ' + key + 'One');
+      assert.equal(/\bcookies\b(?!\.txt)/.test(messages[key + 'One'].message), false, language + ' ' + key + 'One');
+    }
+  }
+  for (const key of COUNTED) {
+    assert.ok(popup.includes("'" + key + "One'"), 'popup.js uses ' + key + 'One');
+  }
+});
