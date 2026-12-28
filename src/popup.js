@@ -1,10 +1,11 @@
 // Cookie Manager popup: the cookies of the site in the current tab. The same page also runs in a
 // tab of its own as popup.html?tab=<id> (used by the browser test).
 import { PSL_RULES } from './psl.js';
-import { makeRules, cookieKey, cookieDomains } from './domain.js';
+import { makeRules, cookieKey, cookieDomains, siteOf } from './domain.js';
 import { accessPatterns, hasAccess, requestAccess, patternHost, grantedOrigins, sitesLosingAccess, removeAccess } from './access.js';
 import { listCookies, watchCookies, saveCookie, removeCookies, sameHost, detailsKey, cookieShownForTab } from './cookie-store.js';
 import { toJson, toNetscape, toHeader, exportFileName } from './cookie-format.js';
+import { parseImport, MAX_IMPORT_BYTES } from './cookie-import.js';
 
 const RULES = makeRules(PSL_RULES);
 // Browsers refuse extensions on their own extension stores (measured in Brave, Chrome and Edge
@@ -20,6 +21,27 @@ const state = {
   query: '',
   stopWatching: null,
   editing: null,
+  importing: null,
+};
+
+const REASON_KEYS = {
+  'foreign-domain': 'reasonForeignDomain',
+  expired: 'reasonExpired',
+  'invalid-line': 'reasonInvalidLine',
+  'invalid-name': 'reasonInvalidName',
+  'invalid-value': 'reasonInvalidValue',
+  'invalid-domain': 'reasonInvalidDomain',
+  'invalid-path': 'reasonInvalidPath',
+  'invalid-flag': 'reasonInvalidFlag',
+  'invalid-same-site': 'reasonInvalidSameSite',
+  'invalid-expiration': 'reasonInvalidExpiration',
+  'invalid-partition': 'reasonInvalidPartition',
+};
+const IMPORT_ERROR_KEYS = {
+  'too-large': 'importTooLarge',
+  'too-many': 'importTooMany',
+  'unknown-format': 'importUnknownFormat',
+  'invalid-json': 'importInvalidJson',
 };
 
 function element(id) {
@@ -294,6 +316,8 @@ function localDateTime(seconds) {
 
 function closePanels() {
   element('editor').hidden = true;
+  element('import-panel').hidden = true;
+  state.importing = null;
   element('delete-confirm').hidden = true;
   element('remove-confirm').hidden = true;
   state.editing = null;
@@ -517,6 +541,101 @@ function download(text, name, type) {
   setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
 }
 
+function resetImportResult() {
+  state.importing = null;
+  for (const id of ['import-error', 'import-summary', 'import-run', 'import-result']) {
+    element(id).hidden = true;
+  }
+  element('import-skipped').replaceChildren();
+  element('import-refused').replaceChildren();
+}
+
+function openImport() {
+  closePanels();
+  element('import-text').value = '';
+  element('import-file').value = '';
+  resetImportResult();
+  element('import-panel').hidden = false;
+}
+
+function showImportError(key) {
+  resetImportResult();
+  element('import-error').textContent = chrome.i18n.getMessage(key);
+  element('import-error').hidden = false;
+}
+
+// Parses the text and shows what Import would do. Nothing is written here.
+function previewImport(text) {
+  resetImportResult();
+  const tab = state.tab;
+  const parsed = parseImport(text, tab.host, RULES, Date.now() / 1000, siteOf(tab.url, RULES));
+  if (parsed.error !== undefined) {
+    showImportError(IMPORT_ERROR_KEYS[parsed.error]);
+    return;
+  }
+  const existing = new Set(state.cookies.map(cookieKey));
+  const replacing = parsed.cookies.filter(function (details) { return existing.has(detailsKey(tab, details)); }).length;
+  element('import-summary').textContent = chrome.i18n.getMessage('importSummary', [String(parsed.cookies.length), String(replacing), String(parsed.skipped.length)]);
+  element('import-summary').hidden = false;
+  const list = element('import-skipped');
+  for (const skipped of parsed.skipped) {
+    const item = document.createElement('li');
+    item.textContent = chrome.i18n.getMessage('importSkippedEntry', [String(skipped.entry), chrome.i18n.getMessage(REASON_KEYS[skipped.reason])]);
+    list.append(item);
+  }
+  state.importing = { tab: tab, cookies: parsed.cookies };
+  element('import-run').hidden = parsed.cookies.length === 0;
+  element('import-run').disabled = false;
+}
+
+async function readImportFile() {
+  const file = element('import-file').files[0];
+  if (file === undefined) {
+    return;
+  }
+  if (file.size > MAX_IMPORT_BYTES) {
+    showImportError('importTooLarge');
+    return;
+  }
+  const text = await file.text();
+  element('import-text').value = text;
+  previewImport(text);
+}
+
+async function runImport() {
+  const importing = state.importing;
+  if (importing === null || importing.tab !== state.tab) {
+    return;
+  }
+  element('import-run').disabled = true;
+  if (!(await sameHost(importing.tab))) {
+    await hostChanged();
+    return;
+  }
+  let written = 0;
+  const refused = [];
+  for (const details of importing.cookies) {
+    const result = await saveCookie(importing.tab, null, details);
+    if (result.ok) {
+      written += 1;
+    } else {
+      refused.push(details.name + ': ' + result.error);
+    }
+  }
+  element('import-run').hidden = true;
+  element('import-result').textContent = chrome.i18n.getMessage('importDone', [String(written), String(refused.length)]);
+  element('import-result').hidden = false;
+  const list = element('import-refused');
+  list.replaceChildren();
+  for (const line of refused) {
+    const item = document.createElement('li');
+    item.textContent = line;
+    list.append(item);
+  }
+  state.importing = null;
+  await loadCookies();
+}
+
 async function start() {
   closePanels();
   element('status').hidden = true;
@@ -583,6 +702,12 @@ element('editor').addEventListener('change', updateKeyNote);
 element('f-session').addEventListener('change', function () { element('f-expires').disabled = element('f-session').checked; });
 element('f-cancel').addEventListener('click', closePanels);
 element('delete').addEventListener('click', showDeleteConfirm);
+element('import').addEventListener('click', openImport);
+element('import-close').addEventListener('click', closePanels);
+element('import-check').addEventListener('click', function () { previewImport(element('import-text').value); });
+element('import-text').addEventListener('input', resetImportResult);
+element('import-file').addEventListener('change', readImportFile);
+element('import-run').addEventListener('click', runImport);
 element('copy-value').addEventListener('click', function () {
   const chosen = selectedCookies();
   if (chosen.length === 1) {
