@@ -68,6 +68,8 @@ function applyTexts() {
 
 // The tab whose cookies are managed: ?tab=<id> when given (digits only), otherwise the active
 // tab of the current window. Returns { id, url, host, storeId } or { unsupported: reason }.
+// 'no-store': the extension sees the tab but no cookie store lists it (measured in Brave 159 for a
+// tab of a separate browser context: chrome.tabs.query lists it, getAllCookieStores does not).
 export async function resolveTab() {
   const parameter = new URLSearchParams(location.search).get('tab');
   let tab = null;
@@ -95,7 +97,7 @@ export async function resolveTab() {
   const stores = await chrome.cookies.getAllCookieStores();
   const store = stores.find(function (s) { return s.tabIds.includes(tab.id); });
   if (store === undefined) {
-    return { unsupported: 'no-url' };
+    return { unsupported: 'no-store' };
   }
   return { id: tab.id, url: tab.url, host: url.hostname, storeId: store.id };
 }
@@ -651,7 +653,7 @@ async function start() {
   if (tab.unsupported !== undefined) {
     state.tab = null;
     element('host').textContent = '';
-    const keys = { scheme: 'unsupportedScheme', store: 'unsupportedStore', 'no-url': 'unsupportedNoUrl' };
+    const keys = { scheme: 'unsupportedScheme', store: 'unsupportedStore', 'no-url': 'unsupportedNoUrl', 'no-store': 'unsupportedNoStore' };
     element('unsupported-text').textContent = chrome.i18n.getMessage(keys[tab.unsupported]);
     showView('unsupported');
     return;

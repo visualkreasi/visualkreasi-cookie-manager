@@ -22,6 +22,9 @@
   "unsupportedStore": {
     "message": "This is a browser extension store. Cookie Manager does not manage the cookies of extension stores."
   },
+  "unsupportedNoStore": {
+    "message": "The browser gives Cookie Manager no cookie store for this tab, so its cookies cannot be shown."
+  },
   "unsupportedNoUrl": {
     "message": "The address of this tab can't be read. Open Cookie Manager again from the toolbar while this tab is in front."
   },

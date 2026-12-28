@@ -20,6 +20,9 @@
   "unsupportedStore": {
     "message": "Ini store extension browser. Cookie Manager tidak mengelola cookie store extension."
   },
+  "unsupportedNoStore": {
+    "message": "Browser tidak memberi Cookie Manager cookie store untuk tab ini, jadi cookie-nya tidak bisa ditampilkan."
+  },
   "unsupportedNoUrl": {
     "message": "Alamat tab ini tidak bisa dibaca. Buka lagi Cookie Manager dari toolbar saat tab ini di depan."
   },
